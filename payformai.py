@@ -92,6 +92,14 @@ def init_db():
     with get_db() as db:
         if USE_PG:
             db.execute("""
+                CREATE TABLE IF NOT EXISTS coin_queue (
+                    id SERIAL PRIMARY KEY,
+                    credits INTEGER NOT NULL,
+                    claimed INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     user_id TEXT PRIMARY KEY,
                     nickname TEXT NOT NULL,
@@ -135,6 +143,14 @@ def init_db():
                 ON CONFLICT (user_id) DO NOTHING
             """, ("ndhu01", "測試社員", "未設定", hash_password("1234")))
         else:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS coin_queue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    credits INTEGER NOT NULL,
+                    claimed INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     user_id TEXT PRIMARY KEY,
@@ -721,6 +737,23 @@ def login():
     return jsonify({"ok": True, "session_token": tok})
 
 
+@app.route("/api/pull_credits", methods=["POST", "GET"])
+def pull_credits():
+    if not is_admin(request):
+        return jsonify({"ok": False, "error": "管理員權限驗證失敗"}), 403
+    with get_db() as db:
+        if not USE_PG:
+            db.execute("BEGIN IMMEDIATE")
+        rows = db.execute("SELECT id, credits FROM coin_queue WHERE claimed = 0 ORDER BY id ASC").fetchall()
+        items = [row_to_dict(r) for r in rows]
+        total = sum(int(r["credits"]) for r in items)
+        if items:
+            ids = ",".join(str(int(r["id"])) for r in items)
+            db.execute(f"UPDATE coin_queue SET claimed = 1 WHERE id IN ({ids})")
+        db.commit()
+    return jsonify({"ok": True, "credits": total})
+
+
 @app.route("/api/me")
 def me():
     user = get_logged_in_user(request)
@@ -766,6 +799,7 @@ def spend():
             "INSERT INTO logs (user_id, action, delta, note) VALUES (?, 'SPEND', ?, ?)",
             (uid, -cost, f"投幣 {credits} 道")
         )
+        db.execute("INSERT INTO coin_queue (credits, claimed) VALUES (?, 0)", (credits,))
         db.commit()
 
     return jsonify({"ok": True, "credits": credits, "cost": cost, "balance": new_bal})
