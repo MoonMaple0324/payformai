@@ -343,7 +343,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="NDHU Pay" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSI92KFitzYJ4antc0nnLPIJe8suN2kXx3o-ZNa_t33LA&s=10" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>NDHU Pay · MAIMAI</title>
@@ -1085,7 +1085,7 @@ def index():
 @app.route("/manifest.json")
 def pwa_manifest():
     return jsonify({
-        "name": "NDHU Pay 舞萌點數投幣",
+        "name": "NDHU PAY",
         "short_name": "NDHU Pay",
         "start_url": "/",
         "scope": "/",
@@ -1095,9 +1095,9 @@ def pwa_manifest():
         "theme_color": "#f8eff2",
         "icons": [
             {
-                "src": "/icon.svg",
-                "sizes": "any",
-                "type": "image/svg+xml",
+                "src": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSI92KFitzYJ4antc0nnLPIJe8suN2kXx3o-ZNa_t33LA&s=10",
+                "sizes": "413x413",
+                "type": "image/jpeg",
                 "purpose": "any maskable",
             }
         ],
