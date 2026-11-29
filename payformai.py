@@ -267,7 +267,7 @@ HTML_PAGE = """
     .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
     .tab-btn { padding:11px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--muted); font-weight:700; cursor:pointer; }
     .tab-btn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:14px; }
+    .card { background:rgba(255,255,255,0.1); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:14px; }
     .card-title { font-size:15px; font-weight:700; margin-bottom:10px; }
     label { display:block; font-size:13px; color:var(--muted); margin-bottom:5px; margin-top:10px; }
     input, select { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border); background:var(--card2); color:var(--text); font-size:15px; }
