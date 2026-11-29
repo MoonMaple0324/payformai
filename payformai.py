@@ -1,262 +1,216 @@
-import hashlib
 import os
 import secrets
 import sqlite3
-from flask import Flask, jsonify, render_template_string, request
+import time
+from datetime import datetime
+from functools import wraps
 
-try:
-    import psycopg2
-    from psycopg2.extras import RealDictCursor
-except ImportError:
-    psycopg2 = None
-    RealDictCursor = None
+from flask import (
+    Flask,
+    jsonify,
+    make_response,
+    render_template_string,
+    request,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "ndhu-piyan-secret-key-2026")
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
-SQLITE_PATH = os.environ.get("SQLITE_PATH", "x50_pay_cloud.db")
-UNIT_PRICE = 10
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "ndhu_admin_2026")
+# 若要使用持久化儲存，可在 Render 設定 DISK_PATH 或直接放同目錄
+DB_PATH = os.environ.get("DB_PATH", "maimai_wallet.db")
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "piyan-admin-2026")
+COST_PER_CREDIT = int(os.environ.get("COST_PER_CREDIT", "10"))
+MACHINE_ONLINE_TIMEOUT = int(os.environ.get("MACHINE_ONLINE_TIMEOUT", "120"))
 
-USE_PG = bool(DATABASE_URL and psycopg2 is not None)
+# 預設初始兌換碼（可透過環境變數或管理員後台新增）
+DEFAULT_REDEEM_CODES = {
+    "PIYAN50": 50,
+    "WELCOME30": 30,
+    "MAIMAI100": 100,
+}
 
-
-def hash_password(password: str, salt: str | None = None) -> str:
-    if salt is None:
-        salt = secrets.token_hex(8)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
-    return f"{salt}${dk.hex()}"
-
-
-def verify_password(password: str, stored_hash: str) -> bool:
-    try:
-        salt, expected_hex = stored_hash.split("$", 1)
-    except ValueError:
-        return False
-    actual_hash = hash_password(password, salt).split("$", 1)[1]
-    return secrets.compare_digest(actual_hash, expected_hex)
-
-
-class DBWrapper:
-    def __init__(self, conn, is_pg: bool):
-        self.conn = conn
-        self.is_pg = is_pg
-        self.cur = conn.cursor(cursor_factory=RealDictCursor) if is_pg else conn.cursor()
-
-    def _sql(self, query: str) -> str:
-        return query.replace("?", "%s") if self.is_pg else query
-
-    def execute(self, query: str, params: tuple = ()):
-        self.cur.execute(self._sql(query), params)
-        return self.cur
-
-    def commit(self):
-        self.conn.commit()
-
-    def rollback(self):
-        self.conn.rollback()
-
-    def close(self):
-        try:
-            self.cur.close()
-        finally:
-            self.conn.close()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            self.rollback()
-        self.close()
+# 機台最新回報狀態（記憶體快取 + 資料庫同步）
+machine_state = {
+    "online": False,
+    "last_seen": 0.0,
+    "machine_name": "NDHU PIYAN 手台 #1",
+    "game_running": False,
+}
 
 
-def get_db() -> DBWrapper:
-    if USE_PG:
-        conn = psycopg2.connect(DATABASE_URL, sslmode="require")
-        return DBWrapper(conn, True)
-    conn = sqlite3.connect(SQLITE_PATH, timeout=10, check_same_thread=False)
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    return DBWrapper(conn, False)
-
-
-def row_to_dict(row) -> dict:
-    if row is None:
-        return {}
-    if isinstance(row, dict):
-        return dict(row)
-    return {k: row[k] for k in row.keys()}
+    return conn
 
 
 def init_db():
-    with get_db() as db:
-        if USE_PG:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS coin_queue (
-                    id SERIAL PRIMARY KEY,
-                    credits INTEGER NOT NULL,
-                    claimed INTEGER NOT NULL DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    user_id TEXT PRIMARY KEY,
-                    nickname TEXT NOT NULL,
-                    gender TEXT NOT NULL DEFAULT '未設定',
-                    password_hash TEXT NOT NULL,
-                    balance INTEGER NOT NULL DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                    token TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS logs (
-                    id SERIAL PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    delta INTEGER NOT NULL,
-                    note TEXT,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-            """)
-            db.execute("""
-                INSERT INTO settings (key, value) VALUES ('machine_online', '0')
-                ON CONFLICT (key) DO NOTHING
-            """)
-            db.execute("""
-                INSERT INTO users (user_id, nickname, gender, password_hash, balance)
-                VALUES (%s, %s, %s, %s, 0)
-                ON CONFLICT (user_id) DO NOTHING
-            """, ("ndhu01", "測試社員", "未設定", hash_password("1234")))
-        else:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS coin_queue (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    credits INTEGER NOT NULL,
-                    claimed INTEGER NOT NULL DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    user_id TEXT PRIMARY KEY,
-                    nickname TEXT NOT NULL,
-                    gender TEXT NOT NULL DEFAULT '未設定',
-                    password_hash TEXT NOT NULL,
-                    balance INTEGER NOT NULL DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                    token TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    delta INTEGER NOT NULL,
-                    note TEXT,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-            """)
-            db.execute("""
-                INSERT OR IGNORE INTO settings (key, value) VALUES ('machine_online', '0')
-            """)
-            db.execute("""
-                INSERT OR IGNORE INTO users (user_id, nickname, gender, password_hash, balance)
-                VALUES (?, ?, ?, ?, 0)
-            """, ("ndhu01", "測試社員", "未設定", hash_password("1234")))
-        db.commit()
+    conn = get_db()
+    cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            balance INTEGER NOT NULL DEFAULT 50,
+            bonus INTEGER NOT NULL DEFAULT 0,
+            is_admin INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            expires_at REAL NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            action TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            detail TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS coin_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            credits INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            pulled_at TEXT
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS redeem_codes (
+            code TEXT PRIMARY KEY,
+            points INTEGER NOT NULL,
+            used_by INTEGER,
+            used_at TEXT
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS machine_heartbeat (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            machine_name TEXT NOT NULL,
+            game_running INTEGER NOT NULL DEFAULT 0,
+            last_seen REAL NOT NULL DEFAULT 0
+        )
+    """)
+
+    cur.execute("""
+        INSERT OR IGNORE INTO machine_heartbeat (id, machine_name, game_running, last_seen)
+        VALUES (1, 'NDHU PIYAN 手台 #1', 0, 0)
+    """)
+
+    for code, pts in DEFAULT_REDEEM_CODES.items():
+        cur.execute(
+            "INSERT OR IGNORE INTO redeem_codes (code, points) VALUES (?, ?)",
+            (code, pts),
+        )
+
+    # 若尚無任何帳號，建立預設測試/管理員帳號
+    cur.execute("SELECT COUNT(*) AS cnt FROM users")
+    if cur.fetchone()["cnt"] == 0:
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cur.execute(
+            """
+            INSERT INTO users (username, password_hash, balance, bonus, is_admin, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            ("MoonMaple0324", generate_password_hash("123456"), 150, 0, 1, now_str),
+        )
+
+    conn.commit()
+    conn.close()
 
 
-def is_machine_online() -> bool:
-    with get_db() as db:
-        row = db.execute("SELECT value FROM settings WHERE key = 'machine_online'").fetchone()
-        data = row_to_dict(row)
-        return str(data.get("value", "0")) == "1"
+def now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def set_machine_online(online: bool):
-    val = "1" if online else "0"
-    with get_db() as db:
-        if USE_PG:
-            db.execute("""
-                INSERT INTO settings (key, value) VALUES ('machine_online', %s)
-                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-            """, (val,))
-        else:
-            db.execute("""
-                INSERT OR REPLACE INTO settings (key, value) VALUES ('machine_online', ?)
-            """, (val,))
-        db.commit()
-
-
-def is_admin(req) -> bool:
-    token = (
-        req.headers.get("X-Admin-Token")
-        or req.args.get("admin_token")
-        or (req.get_json(silent=True) or {}).get("admin_token")
-        or ""
-    )
-    return str(token).strip() == ADMIN_TOKEN
-
-
-def get_logged_in_user(req):
-    auth_token = (
-        req.headers.get("X-Session-Token")
-        or (req.get_json(silent=True) or {}).get("session_token")
-        or ""
-    ).strip()
-    if not auth_token:
+def get_current_user():
+    token = request.cookies.get("session_token") or request.headers.get("X-Session-Token")
+    if not token:
         return None
-    with get_db() as db:
-        row = db.execute("""
-            SELECT u.user_id, u.nickname, u.gender, u.balance
-            FROM sessions s
-            JOIN users u ON s.user_id = u.user_id
-            WHERE s.token = ?
-        """, (auth_token,)).fetchone()
-        return row_to_dict(row) if row else None
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT u.*
+        FROM sessions s
+        JOIN users u ON s.user_id = u.id
+        WHERE s.token = ? AND s.expires_at > ?
+        """,
+        (token, time.time()),
+    )
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
 
 
-HTML_PAGE = """
-<!DOCTYPE html>
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = get_current_user()
+        if not user:
+            return jsonify({"ok": False, "error": "請先登入社員帳號"}), 401
+        request.current_user = user
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def get_machine_status():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM machine_heartbeat WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+
+    last_seen = float(row["last_seen"]) if row and row["last_seen"] else 0.0
+    game_running = bool(row["game_running"]) if row else False
+    machine_name = row["machine_name"] if row else "NDHU PIYAN 手台 #1"
+    is_online = (time.time() - last_seen) <= MACHINE_ONLINE_TIMEOUT and last_seen > 0
+
+    return {
+        "ok": True,
+        "online": is_online,
+        "game_running": game_running,
+        "machine_name": machine_name,
+        "last_seen": last_seen,
+        "last_seen_text": (
+            datetime.fromtimestamp(last_seen).strftime("%Y-%m-%d %H:%M:%S")
+            if last_seen > 0
+            else "尚未回報"
+        ),
+    }
+
+
+INDEX_HTML = r"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>NDHU PIYAN研究社 · 社員點數與投幣系統</title>
+  <title>NDHU PIYAN研究社 · 點數錢包與手台投幣</title>
   <style>
     :root {
       --bg-base: #f6f7fb;
       --glass-bg: rgba(255, 255, 255, 0.74);
-      --glass-border: rgba(255, 255, 255, 0.85);
+      --glass-border: rgba(255, 255, 255, 0.88);
       --card-bg: #ffffff;
       --text-main: #22252a;
       --text-sub: #6c727f;
@@ -285,7 +239,6 @@ HTML_PAGE = """
       overflow-x: hidden;
     }
 
-    /* 手機版型置中容器 */
     .app-shell {
       width: 100%;
       max-width: 440px;
@@ -296,7 +249,7 @@ HTML_PAGE = """
       overflow: hidden;
     }
 
-    /* 上半部二次元氛圍背景圖 + 底部白霧漸層融合 */
+    /* 上半部二次元氛圍背景 + 底部白霧漸層融合（可替換為你的圖片網址或 /static/bg.jpg） */
     .hero-artwork {
       position: absolute;
       top: 0;
@@ -304,7 +257,7 @@ HTML_PAGE = """
       right: 0;
       height: 450px;
       background-image:
-        linear-gradient(to bottom, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.05) 55%, rgba(246,247,251,0.92) 88%, #f6f7fb 100%),
+        linear-gradient(to bottom, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 55%, rgba(246,247,251,0.92) 88%, #f6f7fb 100%),
         url('https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=900&q=80');
       background-size: cover;
       background-position: center top;
@@ -318,7 +271,7 @@ HTML_PAGE = """
       padding: 16px 16px 24px;
     }
 
-    /* 頂部圓形浮動工具列 */
+    /* 頂部圓形浮動按鈕列 */
     .top-bar {
       display: flex;
       justify-content: space-between;
@@ -331,7 +284,7 @@ HTML_PAGE = """
       height: 44px;
       border-radius: 50%;
       background: rgba(255, 255, 255, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.96);
       box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
       display: flex;
       align-items: center;
@@ -413,7 +366,6 @@ HTML_PAGE = """
       white-space: nowrap;
     }
 
-    /* 毛玻璃資訊卡 */
     .glass-profile-card {
       flex: 1;
       background: var(--glass-bg);
@@ -433,7 +385,7 @@ HTML_PAGE = """
       width: 30px;
       height: 30px;
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.65);
+      background: rgba(255, 255, 255, 0.68);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -488,16 +440,16 @@ HTML_PAGE = """
       cursor: pointer;
     }
 
-    /* 中間：半透明網格投幣控制面板（仿圖中 4x3 毛玻璃格柵） */
+    /* 中間毛玻璃網格投幣面板 */
     .glass-grid-panel {
-      background: rgba(255, 255, 255, 0.56);
+      background: rgba(255, 255, 255, 0.58);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.8);
       border-radius: 24px;
       padding: 14px;
       box-shadow: var(--shadow-soft);
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
 
     .panel-header {
@@ -519,16 +471,16 @@ HTML_PAGE = """
       font-weight: 600;
       padding: 3px 10px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.88);
       color: #374151;
     }
     .machine-pill.online {
       color: #15803d;
-      background: rgba(220, 252, 231, 0.9);
+      background: rgba(220, 252, 231, 0.92);
     }
     .machine-pill.offline {
       color: #b91c1c;
-      background: rgba(254, 226, 226, 0.9);
+      background: rgba(254, 226, 226, 0.92);
     }
 
     .coin-grid {
@@ -540,9 +492,9 @@ HTML_PAGE = """
     .coin-slot-btn {
       aspect-ratio: 1.15 / 1;
       border-radius: 20px;
-      border: 1.5px solid rgba(255, 255, 255, 0.9);
-      background: linear-gradient(145deg, rgba(255,255,255,0.78), rgba(244,240,255,0.52));
-      box-shadow: inset 0 2px 6px rgba(255,255,255,0.8), 0 4px 12px rgba(31, 38, 66, 0.06);
+      border: 1.5px solid rgba(255, 255, 255, 0.92);
+      background: linear-gradient(145deg, rgba(255,255,255,0.8), rgba(244,240,255,0.55));
+      box-shadow: inset 0 2px 6px rgba(255,255,255,0.85), 0 4px 12px rgba(31, 38, 66, 0.06);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -555,7 +507,7 @@ HTML_PAGE = """
 
     .coin-slot-btn:hover:not(:disabled) {
       transform: translateY(-2px);
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.95);
     }
 
     .coin-slot-btn:active:not(:disabled) {
@@ -580,7 +532,6 @@ HTML_PAGE = """
       font-weight: 600;
     }
 
-    /* 輪播指示點裝飾 */
     .pager-dots {
       display: flex;
       justify-content: center;
@@ -599,7 +550,7 @@ HTML_PAGE = """
       background: #475569;
     }
 
-    /* 下半部：白色圓角看板卡（仿立繪 + 進度條） */
+    /* 下半部白色圓角看板卡 */
     .board-card {
       background: var(--card-bg);
       border-radius: 26px;
@@ -681,7 +632,6 @@ HTML_PAGE = """
       line-height: 1.65;
     }
 
-    /* 分頁區塊切換 */
     .tab-section {
       display: none;
     }
@@ -689,7 +639,6 @@ HTML_PAGE = """
       display: block;
     }
 
-    /* 一般白底卡片（紀錄 / 儲值 / 登入表單） */
     .white-card {
       background: #ffffff;
       border-radius: 22px;
@@ -756,7 +705,7 @@ HTML_PAGE = """
       border-bottom: none;
     }
 
-    /* 底部懸浮膠囊導航列（仿圖中底部設計） */
+    /* 底部懸浮膠囊導航列 */
     .bottom-nav-wrap {
       position: fixed;
       bottom: 16px;
@@ -775,11 +724,10 @@ HTML_PAGE = """
       height: 62px;
       padding: 0 14px;
       box-shadow: var(--shadow-pill);
-      border: 1px solid rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.92);
       display: flex;
       align-items: center;
       justify-content: space-around;
-      position: relative;
     }
 
     .nav-btn {
@@ -821,7 +769,6 @@ HTML_PAGE = """
       transform: scale(0.92);
     }
 
-    /* Toast 提示 */
     .toast {
       position: fixed;
       top: 72px;
@@ -837,6 +784,8 @@ HTML_PAGE = """
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.25s ease;
+      max-width: 90%;
+      text-align: center;
     }
     .toast.show {
       opacity: 1;
@@ -845,24 +794,22 @@ HTML_PAGE = """
 </head>
 <body>
   <div class="app-shell">
-    <!-- 上半部柔和二次元背景 -->
     <div class="hero-artwork"></div>
 
     <div class="content-wrap">
       <!-- 頂部浮動圓形按鈕 -->
       <div class="top-bar">
-        <button class="circle-btn" onclick="refreshAll()" title="機台狀態">
+        <button class="circle-btn" onclick="refreshAll()" title="重新整理機台狀態">
           <span id="topStatusDot" class="status-dot"></span>
         </button>
         <div class="top-right-group">
           <button class="circle-btn" onclick="switchTab('topup')" title="點數儲值">✏️</button>
-          <button class="circle-btn" onclick="switchTab('account')" title="帳號與設定">⚙️</button>
+          <button class="circle-btn" onclick="switchTab('account')" title="帳號與管理">⚙️</button>
         </div>
       </div>
 
-      <!-- 主分頁：首頁總覽 + 快捷投幣 -->
+      <!-- 主分頁：首頁 -->
       <div id="tab-home" class="tab-section active">
-        <!-- 個人毛玻璃名片區 -->
         <div class="profile-row">
           <div class="avatar-col">
             <div class="avatar-ring">
@@ -872,15 +819,15 @@ HTML_PAGE = """
           </div>
 
           <div class="glass-profile-card">
-            <div class="qr-corner-icon" onclick="refreshAll()" title="重新整理">⊞</div>
+            <div class="qr-corner-icon" onclick="refreshAll()" title="同步狀態">⊞</div>
             <div style="font-size: 12px; color: #4b5563;">👤</div>
             <div class="user-title-line" id="displayUsername">未登入社員</div>
-            <a class="verify-link" id="verifyStatusLink" onclick="switchTab('account')">(點擊登入 / 切換帳號)</a>
+            <a class="verify-link" id="verifyStatusLink" onclick="switchTab('account')">(點擊登入 / 註冊帳號)</a>
 
             <div class="wallet-line">
               <span>💳</span>
               <span id="walletBalance">0</span>
-              <span class="wallet-bonus">+0</span>
+              <span class="wallet-bonus" id="walletBonus">+0</span>
               <span>P</span>
             </div>
 
@@ -890,7 +837,7 @@ HTML_PAGE = """
           </div>
         </div>
 
-        <!-- 中間毛玻璃格柵投幣面板 -->
+        <!-- 中間毛玻璃網格投幣面板 -->
         <div class="glass-grid-panel">
           <div class="panel-header">
             <span class="panel-title">🎮 手台快捷投幣</span>
@@ -900,19 +847,19 @@ HTML_PAGE = """
           <div class="coin-grid" id="coinGrid">
             <button class="coin-slot-btn" onclick="insertCredit(1)">
               <span class="slot-main">投 1 道</span>
-              <span class="slot-sub">-10 P</span>
+              <span class="slot-sub">-__COST__ P</span>
             </button>
             <button class="coin-slot-btn" onclick="insertCredit(2)">
               <span class="slot-main">投 2 道</span>
-              <span class="slot-sub">-20 P</span>
+              <span class="slot-sub">-__COST2__ P</span>
             </button>
             <button class="coin-slot-btn" onclick="insertCredit(3)">
               <span class="slot-main">投 3 道</span>
-              <span class="slot-sub">-30 P</span>
+              <span class="slot-sub">-__COST3__ P</span>
             </button>
             <button class="coin-slot-btn" onclick="switchTab('topup')">
               <span class="slot-main">➕ 儲值</span>
-              <span class="slot-sub">補充點數</span>
+              <span class="slot-sub">兌換點數</span>
             </button>
             <button class="coin-slot-btn" onclick="switchTab('logs')">
               <span class="slot-main">📜 紀錄</span>
@@ -930,7 +877,7 @@ HTML_PAGE = """
           <span></span>
         </div>
 
-        <!-- 下半部白色圓角進度卡（仿圖中立繪 + 進度條） -->
+        <!-- 下半部白色圓角看板卡 -->
         <div class="board-card">
           <div class="chibi-box">
             <img src="https://images.unsplash.com/photo-1580477667995-2b94f01c9516?auto=format&fit=crop&w=320&q=80" alt="Mascot" />
@@ -950,62 +897,79 @@ HTML_PAGE = """
                 <span style="color: #eab308;" id="miniPointText">0 P</span>
               </div>
               <div class="progress-track" style="margin-bottom: 8px;">
-                <div class="progress-fill" id="pointBar" style="width: 30%; background: #60a5fa;"></div>
+                <div class="progress-fill" id="pointBar" style="width: 20%; background: #60a5fa;"></div>
               </div>
               <div class="sub-stat-line" style="margin-bottom: 0;">
-                <span>🎁 本次投幣佇列</span>
-                <span style="color: #f59e0b;" id="queueStatText">0 道待發</span>
+                <span>🎁 待發送投幣佇列</span>
+                <span style="color: #f59e0b;" id="queueStatText">0 道</span>
               </div>
             </div>
 
             <div class="meta-list">
-              <div>🎁 每道消耗：<strong>10 P</strong>（開機預設前 2 道社團福利）</div>
-              <div>📅 機台狀態：<span id="machineLastSeen">等待回報中</span></div>
-              <div>🔄 社團據點：NDHU PIYAN研究社</div>
+              <div>🎁 單價：<strong>__COST__ P / 道</strong>（開機前 2 道社團福利）</div>
+              <div>📅 回報：<span id="machineLastSeen">尚未回報</span></div>
+              <div>🔄 據點：NDHU PIYAN研究社</div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 分頁：交易與投幣紀錄 -->
+      <!-- 分頁：交易紀錄 -->
       <div id="tab-logs" class="tab-section">
         <div class="white-card">
-          <h3>📜 最近點數與投幣紀錄</h3>
+          <h3>📜 點數與投幣紀錄</h3>
           <div id="logListContainer">
-            <div style="color:#6b7280; font-size:13px;">載入紀錄中...</div>
+            <div style="color:#6b7280; font-size:13px;">請先登入以查看個人紀錄</div>
           </div>
         </div>
       </div>
 
-      <!-- 分頁：儲值 / 兌換點數 -->
+      <!-- 分頁：儲值 / 兌換 -->
       <div id="tab-topup" class="tab-section">
         <div class="white-card">
-          <h3>💳 社員點數儲值 / 序號兌換</h3>
+          <h3>💳 兌換點數序號</h3>
           <div class="input-group">
-            <label>輸入儲值序號或管理員加點代碼</label>
-            <input type="text" id="redeemCodeInput" placeholder="請輸入代碼或聯絡幹部儲值" />
+            <label>輸入序號（例如：PIYAN50、WELCOME30、MAIMAI100）</label>
+            <input type="text" id="redeemCodeInput" placeholder="輸入兌換碼" />
           </div>
-          <button class="primary-btn" onclick="submitRedeem()">確認兌換點數</button>
+          <button class="primary-btn" onclick="submitRedeem()">確認兌換</button>
+        </div>
+
+        <div class="white-card">
+          <h3>🛠️ 幹部快速加點 / 產生序號</h3>
+          <div class="input-group">
+            <label>管理員密鑰（ADMIN_KEY）</label>
+            <input type="password" id="adminKeyInput" placeholder="輸入管理員密鑰" />
+          </div>
+          <div class="input-group">
+            <label>目標社員帳號</label>
+            <input type="text" id="adminTargetUser" placeholder="例如：MoonMaple0324" />
+          </div>
+          <div class="input-group">
+            <label>加點數量（可填負數扣點）</label>
+            <input type="number" id="adminPointsInput" value="50" />
+          </div>
+          <button class="primary-btn" style="background: linear-gradient(135deg, #2563eb, #38bdf8); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);" onclick="submitAdminGrant()">執行加點</button>
         </div>
       </div>
 
-      <!-- 分頁：帳號登入 / 註冊 / 登出 -->
+      <!-- 分頁：帳號 -->
       <div id="tab-account" class="tab-section">
         <div class="white-card">
           <h3>👤 社員帳號登入 / 註冊</h3>
           <div class="input-group">
-            <label>社員帳號（學號或暱稱）</label>
-            <input type="text" id="authUsername" placeholder="例如：MoonMaple0324" />
+            <label>社員帳號</label>
+            <input type="text" id="authUsername" placeholder="輸入帳號" />
           </div>
           <div class="input-group">
             <label>密碼</label>
-            <input type="password" id="authPassword" placeholder="請輸入密碼" />
+            <input type="password" id="authPassword" placeholder="輸入密碼" />
           </div>
           <div style="display:flex; gap:10px;">
-            <button class="primary-btn" onclick="doAuth('/api/login')">登入帳號</button>
-            <button class="primary-btn" style="background:#3b82f6; box-shadow:none;" onclick="doAuth('/api/register')">快速註冊</button>
+            <button class="primary-btn" onclick="doAuth('/api/login')">登入</button>
+            <button class="primary-btn" style="background: linear-gradient(135deg, #2563eb, #60a5fa); box-shadow:none;" onclick="doAuth('/api/register')">註冊</button>
           </div>
-          <button class="primary-btn" style="margin-top:10px; background:#e2e8f0; color:#334155; box-shadow:none;" onclick="doLogout()">登出目前帳號</button>
+          <button class="primary-btn" style="margin-top:10px; background:#e2e8f0; color:#334155; box-shadow:none;" onclick="doLogout()">登出帳號</button>
         </div>
       </div>
     </div>
@@ -1013,11 +977,11 @@ HTML_PAGE = """
     <!-- 底部懸浮膠囊導航列 -->
     <div class="bottom-nav-wrap">
       <div class="bottom-pill">
-        <button class="nav-btn" onclick="switchTab('home')" title="機台與投幣">🎮</button>
+        <button class="nav-btn" onclick="switchTab('home')" title="首頁與投幣">🎮</button>
         <button class="nav-btn" onclick="switchTab('logs')" title="交易紀錄">📅</button>
         <button class="nav-center-fab" onclick="switchTab('home')" title="首頁">🏠</button>
-        <button class="nav-btn" onclick="switchTab('topup')" title="點數儲值">🎁</button>
-        <button class="nav-btn" onclick="switchTab('account')" title="帳號設定">🖼️</button>
+        <button class="nav-btn" onclick="switchTab('topup')" title="儲值與加點">🎁</button>
+        <button class="nav-btn" onclick="switchTab('account')" title="帳號">🖼️</button>
       </div>
     </div>
   </div>
@@ -1025,13 +989,13 @@ HTML_PAGE = """
   <div id="toast" class="toast"></div>
 
   <script>
-    const COST_PER_CREDIT = 10;
+    const COST_PER_CREDIT = __COST__;
 
     function showToast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
-      setTimeout(() => el.classList.remove("show"), 2400);
+      setTimeout(() => el.classList.remove("show"), 2500);
     }
 
     function switchTab(name) {
@@ -1043,7 +1007,6 @@ HTML_PAGE = """
 
     async function refreshAll() {
       try {
-        // 1. 取得機台在線狀態
         const stRes = await fetch("/api/machine/status");
         const stData = await stRes.json();
         const isOnline = Boolean(stData.online);
@@ -1055,12 +1018,15 @@ HTML_PAGE = """
 
         dot.className = "status-dot " + (isOnline ? "online" : "offline");
         pill.className = "machine-pill " + (isOnline ? "online" : "offline");
-        pill.textContent = isOnline ? "● 舞萌在線中" : "○ 機台離線";
-        onlineBar.style.width = isOnline ? "100%" : "15%";
-        onlineBar.style.background = isOnline ? "linear-gradient(90deg, #4ade80, #22c55e)" : "#cbd5e1";
-        lastSeen.textContent = isOnline ? "連線正常（可投幣）" : "目前未開啟遊戲";
+        pill.textContent = isOnline
+          ? (stData.game_running ? "● 舞萌運行中" : "● 橋接在線中")
+          : "○ 機台離線";
+        onlineBar.style.width = isOnline ? (stData.game_running ? "100%" : "65%") : "15%";
+        onlineBar.style.background = isOnline
+          ? "linear-gradient(90deg, #4ade80, #22c55e)"
+          : "#cbd5e1";
+        lastSeen.textContent = stData.last_seen_text || "尚未回報";
 
-        // 離線時停用前三個投幣格
         const slotBtns = document.querySelectorAll("#coinGrid .coin-slot-btn");
         [0, 1, 2].forEach(idx => {
           if (slotBtns[idx]) slotBtns[idx].disabled = !isOnline;
@@ -1070,53 +1036,60 @@ HTML_PAGE = """
       }
 
       try {
-        // 2. 取得目前使用者資料（相容 /api/me 或 /api/user）
         const meRes = await fetch("/api/me");
-        if (meRes.ok) {
-          const me = await meRes.json();
-          if (me.user || me.username) {
-            const u = me.user || me;
-            const bal = Number(u.balance ?? u.points ?? 0);
-            document.getElementById("displayUsername").textContent = u.username || "社員";
-            document.getElementById("userIdBadge").textContent = "ID " + (u.id || "1001");
-            document.getElementById("verifyStatusLink").textContent = "(已登入 · 點擊管理)";
-            document.getElementById("walletBalance").textContent = bal;
-            document.getElementById("miniPointText").textContent = bal + " P";
-            document.getElementById("availableCredits").textContent = Math.floor(bal / COST_PER_CREDIT);
-            document.getElementById("pointBar").style.width = Math.min(100, (bal / 360) * 100) + "%";
-          }
+        const meData = await meRes.json();
+        if (meData.ok && meData.user) {
+          const u = meData.user;
+          const bal = Number(u.balance || 0);
+          const bonus = Number(u.bonus || 0);
+          document.getElementById("displayUsername").textContent = u.username;
+          document.getElementById("userIdBadge").textContent = "ID " + u.id;
+          document.getElementById("verifyStatusLink").textContent = "(已登入 · 點擊切換帳號)";
+          document.getElementById("walletBalance").textContent = bal;
+          document.getElementById("walletBonus").textContent = (bonus >= 0 ? "+" : "") + bonus;
+          document.getElementById("miniPointText").textContent = bal + " P";
+          document.getElementById("availableCredits").textContent = Math.floor(bal / COST_PER_CREDIT);
+          document.getElementById("pointBar").style.width = Math.min(100, (bal / 300) * 100) + "%";
+          document.getElementById("queueStatText").textContent = (meData.pending_credits || 0) + " 道";
+        } else {
+          document.getElementById("displayUsername").textContent = "未登入社員";
+          document.getElementById("userIdBadge").textContent = "ID --";
+          document.getElementById("verifyStatusLink").textContent = "(點擊登入 / 註冊帳號)";
+          document.getElementById("walletBalance").textContent = "0";
+          document.getElementById("walletBonus").textContent = "+0";
+          document.getElementById("miniPointText").textContent = "0 P";
+          document.getElementById("availableCredits").textContent = "0";
+          document.getElementById("queueStatText").textContent = "0 道";
         }
       } catch (e) {
         console.error(e);
       }
     }
 
-    async function insertCredit(count) {
+    async function insertCredit(credits) {
+      const needPts = credits * COST_PER_CREDIT;
       try {
         const res = await fetch("/api/insert_coin", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ credits: count })
+          body: JSON.stringify({ credits })
         });
         const data = await res.json();
-        if (res.ok && (data.ok || data.success)) {
-          showToast(`✅ 已送出投幣 ${count} 道！請稍候機台加道`);
+        if (res.ok && data.ok) {
+          showToast(`✅ 已投 ${credits} 道（扣除 ${needPts} P），等待手台送出 F1！`);
           refreshAll();
         } else {
-          showToast(data.error || data.message || "❌ 投幣失敗，請確認點數或登入狀態");
+          showToast("❌ " + (data.error || "投幣失敗"));
         }
       } catch (e) {
-        showToast("❌ 網路連線異常");
+        showToast("❌ 網路連線失敗");
       }
     }
 
     async function doAuth(endpoint) {
       const username = document.getElementById("authUsername").value.trim();
       const password = document.getElementById("authPassword").value.trim();
-      if (!username || !password) {
-        showToast("請輸入帳號與密碼");
-        return;
-      }
+      if (!username || !password) return showToast("請填寫帳號與密碼");
       try {
         const res = await fetch(endpoint, {
           method: "POST",
@@ -1124,56 +1097,29 @@ HTML_PAGE = """
           body: JSON.stringify({ username, password })
         });
         const data = await res.json();
-        if (res.ok && (data.ok || data.success)) {
-          showToast("✅ 成功！");
+        if (res.ok && data.ok) {
+          showToast("✅ " + (data.message || "操作成功"));
+          document.getElementById("authPassword").value = "";
           switchTab("home");
           refreshAll();
         } else {
-          showToast(data.error || data.message || "❌ 操作失敗");
+          showToast("❌ " + (data.error || "操作失敗"));
         }
       } catch (e) {
-        showToast("❌ 無法連線至伺服器");
+        showToast("❌ 連線失敗");
       }
     }
 
     async function doLogout() {
       await fetch("/api/logout", { method: "POST" });
       showToast("已登出帳號");
-      document.getElementById("displayUsername").textContent = "未登入社員";
-      document.getElementById("userIdBadge").textContent = "ID --";
-      document.getElementById("walletBalance").textContent = "0";
       switchTab("home");
-    }
-
-    async function loadLogs() {
-      const box = document.getElementById("logListContainer");
-      try {
-        const res = await fetch("/api/logs");
-        const data = await res.json();
-        const items = data.logs || data.records || [];
-        if (!items.length) {
-          box.innerHTML = '<div style="color:#6b7280; font-size:13px;">目前尚無紀錄</div>';
-          return;
-        }
-        box.innerHTML = items.map(it => `
-          <div class="log-item">
-            <div>
-              <div style="font-weight:700;">${it.action || it.type || "點數變動"}</div>
-              <div style="font-size:11px; color:#9ca3af;">${it.created_at || it.time || ""}</div>
-            </div>
-            <div style="font-weight:700; color:${(it.amount || 0) >= 0 ? '#16a34a' : '#ef4444'};">
-              ${(it.amount || 0) >= 0 ? '+' : ''}${it.amount || 0} P
-            </div>
-          </div>
-        `).join("");
-      } catch (e) {
-        box.innerHTML = '<div style="color:#6b7280; font-size:13px;">無法讀取紀錄</div>';
-      }
+      refreshAll();
     }
 
     async function submitRedeem() {
-      const code = document.getElementById("redeemCodeInput").value.trim();
-      if (!code) return showToast("請輸入儲值代碼");
+      const code = document.getElementById("redeemCodeInput").value.trim().toUpperCase();
+      if (!code) return showToast("請輸入兌換碼");
       try {
         const res = await fetch("/api/redeem", {
           method: "POST",
@@ -1181,16 +1127,71 @@ HTML_PAGE = """
           body: JSON.stringify({ code })
         });
         const data = await res.json();
-        if (res.ok && (data.ok || data.success)) {
-          showToast("🎉 儲值成功！");
+        if (res.ok && data.ok) {
+          showToast(`🎉 兌換成功！獲得 +${data.points} P`);
           document.getElementById("redeemCodeInput").value = "";
           switchTab("home");
           refreshAll();
         } else {
-          showToast(data.error || "序號無效或已使用");
+          showToast("❌ " + (data.error || "兌換失敗"));
         }
       } catch (e) {
-        showToast("連線失敗");
+        showToast("❌ 連線失敗");
+      }
+    }
+
+    async function submitAdminGrant() {
+      const admin_key = document.getElementById("adminKeyInput").value.trim();
+      const username = document.getElementById("adminTargetUser").value.trim();
+      const points = parseInt(document.getElementById("adminPointsInput").value, 10);
+      if (!admin_key || !username || isNaN(points)) {
+        return showToast("請完整填寫管理員密鑰、帳號與點數");
+      }
+      try {
+        const res = await fetch("/api/admin/grant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ admin_key, username, points })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          showToast(`✅ 已為 ${username} 調整 ${points >= 0 ? "+" : ""}${points} P`);
+          refreshAll();
+        } else {
+          showToast("❌ " + (data.error || "加點失敗"));
+        }
+      } catch (e) {
+        showToast("❌ 連線失敗");
+      }
+    }
+
+    async function loadLogs() {
+      const box = document.getElementById("logListContainer");
+      try {
+        const res = await fetch("/api/logs");
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          box.innerHTML = `<div style="color:#6b7280; font-size:13px;">${data.error || "請先登入以查看紀錄"}</div>`;
+          return;
+        }
+        const rows = data.logs || [];
+        if (!rows.length) {
+          box.innerHTML = `<div style="color:#6b7280; font-size:13px;">目前尚無交易紀錄</div>`;
+          return;
+        }
+        box.innerHTML = rows.map(r => `
+          <div class="log-item">
+            <div>
+              <div style="font-weight:700;">${r.action} · ${r.detail}</div>
+              <div style="font-size:11px; color:#9ca3af;">${r.created_at}</div>
+            </div>
+            <div style="font-weight:700; color:${r.amount >= 0 ? "#16a34a" : "#ef4444"};">
+              ${r.amount >= 0 ? "+" : ""}${r.amount} P
+            </div>
+          </div>
+        `).join("");
+      } catch (e) {
+        box.innerHTML = `<div style="color:#6b7280; font-size:13px;">讀取紀錄失敗</div>`;
       }
     }
 
@@ -1201,179 +1202,345 @@ HTML_PAGE = """
 </html>
 """
 
-init_db()
-
 
 @app.route("/")
 def index():
-    return render_template_string(HTML_PAGE)
+    html = (
+        INDEX_HTML.replace("__COST__", str(COST_PER_CREDIT))
+        .replace("__COST2__", str(COST_PER_CREDIT * 2))
+        .replace("__COST3__", str(COST_PER_CREDIT * 3))
+    )
+    return render_template_string(html)
 
 
-@app.route("/api/machine/status", methods=["GET", "POST"])
-def machine_status():
-    if request.method == "POST":
-        if not is_admin(request):
-            return jsonify({"ok": False, "error": "管理員權限驗證失敗"}), 403
-        data = request.get_json(silent=True) or {}
-        set_machine_online(bool(data.get("online", False)))
-    return jsonify({"ok": True, "online": is_machine_online()})
-
-
-@app.route("/api/auth/register", methods=["POST"])
-def register():
+@app.route("/api/register", methods=["POST"])
+def api_register():
     data = request.get_json(silent=True) or {}
-    uid = str(data.get("user_id", "")).strip()
-    nick = str(data.get("nickname", "")).strip() or uid
-    gender = str(data.get("gender", "未設定")).strip()
-    if gender not in ("男", "女", "其他", "不透露", "未設定"):
-        gender = "未設定"
-    pw = str(data.get("password", ""))
-    if len(uid) < 2 or len(pw) < 4:
-        return jsonify({"ok": False, "error": "帳號至少 2 碼、密碼至少 4 碼"}), 400
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
 
-    tok = secrets.token_urlsafe(24)
-    with get_db() as db:
-        exists = db.execute("SELECT 1 FROM users WHERE user_id = ?", (uid,)).fetchone()
-        if exists:
-            return jsonify({"ok": False, "error": "帳號已存在"}), 409
-        db.execute(
-            "INSERT INTO users (user_id, nickname, gender, password_hash, balance) VALUES (?, ?, ?, ?, 0)",
-            (uid, nick, gender, hash_password(pw))
-        )
-        db.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (tok, uid))
-        db.execute(
-            "INSERT INTO logs (user_id, action, delta, note) VALUES (?, 'REGISTER', 0, '註冊新帳號')",
-            (uid,)
-        )
-        db.commit()
-    return jsonify({"ok": True, "session_token": tok})
+    if len(username) < 2 or len(password) < 4:
+        return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM users WHERE username = ?", (username,))
+    if cur.fetchone():
+        conn.close()
+        return jsonify({"ok": False, "error": "此帳號已被註冊"}), 409
+
+    ts = now_str()
+    init_bonus = 30
+    cur.execute(
+        """
+        INSERT INTO users (username, password_hash, balance, bonus, is_admin, created_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        """,
+        (username, generate_password_hash(password), init_bonus, init_bonus, ts),
+    )
+    user_id = cur.lastrowid
+    cur.execute(
+        """
+        INSERT INTO transactions (user_id, action, amount, detail, created_at)
+        VALUES (?, '新社員註冊禮', ?, '註冊贈送初始點數', ?)
+        """,
+        (user_id, init_bonus, ts),
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({"ok": True, "message": f"註冊成功，已贈送 {init_bonus} P！"})
 
 
-@app.route("/api/auth/login", methods=["POST"])
-def login():
+@app.route("/api/login", methods=["POST"])
+def api_login():
     data = request.get_json(silent=True) or {}
-    uid = str(data.get("user_id", "")).strip()
-    pw = str(data.get("password", ""))
-    with get_db() as db:
-        row = db.execute("SELECT user_id, password_hash FROM users WHERE user_id = ?", (uid,)).fetchone()
-        user = row_to_dict(row)
-        if not user or not verify_password(pw, user["password_hash"]):
-            return jsonify({"ok": False, "error": "帳號或密碼錯誤"}), 401
-        tok = secrets.token_urlsafe(24)
-        db.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (tok, uid))
-        db.commit()
-    return jsonify({"ok": True, "session_token": tok})
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM users WHERE username = ?", (username,))
+    user = cur.fetchone()
+    if not user or not check_password_hash(user["password_hash"], password):
+        conn.close()
+        return jsonify({"ok": False, "error": "帳號或密碼錯誤"}), 401
+
+    token = secrets.token_hex(24)
+    expires_at = time.time() + 86400 * 14
+    cur.execute(
+        "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+        (token, user["id"], expires_at),
+    )
+    conn.commit()
+    conn.close()
+
+    resp = make_response(jsonify({"ok": True, "message": f"歡迎回來，{username}！"}))
+    resp.set_cookie("session_token", token, max_age=86400 * 14, httponly=True, samesite="Lax")
+    return resp
 
 
-@app.route("/api/pull_credits", methods=["POST", "GET"])
-def pull_credits():
-    if not is_admin(request):
-        return jsonify({"ok": False, "error": "管理員權限驗證失敗"}), 403
-    with get_db() as db:
-        if not USE_PG:
-            db.execute("BEGIN IMMEDIATE")
-        rows = db.execute("SELECT id, credits FROM coin_queue WHERE claimed = 0 ORDER BY id ASC").fetchall()
-        items = [row_to_dict(r) for r in rows]
-        total = sum(int(r["credits"]) for r in items)
-        if items:
-            ids = ",".join(str(int(r["id"])) for r in items)
-            db.execute(f"UPDATE coin_queue SET claimed = 1 WHERE id IN ({ids})")
-        db.commit()
-    return jsonify({"ok": True, "credits": total})
+@app.route("/api/logout", methods=["POST"])
+def api_logout():
+    token = request.cookies.get("session_token")
+    if token:
+        conn = get_db()
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        conn.commit()
+        conn.close()
+    resp = make_response(jsonify({"ok": True}))
+    resp.delete_cookie("session_token")
+    return resp
 
 
 @app.route("/api/me")
-def me():
-    user = get_logged_in_user(request)
+def api_me():
+    user = get_current_user()
     if not user:
-        return jsonify({"ok": False, "error": "未登入"}), 401
-    with get_db() as db:
-        rows = db.execute(
-            "SELECT user_id, action, delta, note, created_at FROM logs WHERE user_id = ? ORDER BY id DESC LIMIT 20",
-            (user["user_id"],)
-        ).fetchall()
-        logs = [row_to_dict(r) for r in rows]
-    return jsonify({"ok": True, **user, "logs": logs})
+        return jsonify({"ok": False, "user": None})
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT COALESCE(SUM(credits), 0) AS pending FROM coin_queue WHERE user_id = ? AND status = 'pending'",
+        (user["id"],),
+    )
+    pending = int(cur.fetchone()["pending"] or 0)
+    conn.close()
+
+    return jsonify({
+        "ok": True,
+        "user": {
+            "id": user["id"],
+            "username": user["username"],
+            "balance": user["balance"],
+            "bonus": user["bonus"],
+            "is_admin": bool(user["is_admin"]),
+        },
+        "pending_credits": pending,
+    })
 
 
-@app.route("/api/spend", methods=["POST"])
-def spend():
-    if not is_machine_online():
-        return jsonify({"ok": False, "error": "舞萌目前未開機，暫停投幣"}), 400
+@app.route("/api/insert_coin", methods=["POST"])
+@login_required
+def api_insert_coin():
+    data = request.get_json(silent=True) or {}
+    try:
+        credits = int(data.get("credits", 1))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "道數格式錯誤"}), 400
 
-    user = get_logged_in_user(request)
-    if not user:
-        return jsonify({"ok": False, "error": "未登入"}), 401
+    if credits < 1 or credits > 10:
+        return jsonify({"ok": False, "error": "單次投幣道數需介於 1～10 道"}), 400
 
-    credits = int((request.get_json(silent=True) or {}).get("credits", 1))
-    if credits <= 0 or credits > 10:
-        return jsonify({"ok": False, "error": "道數需介於 1~10"}), 400
+    st = get_machine_status()
+    if not st["online"]:
+        return jsonify({"ok": False, "error": "機台目前離線，無法投幣"}), 400
 
-    cost = credits * UNIT_PRICE
-    uid = user["user_id"]
+    cost = credits * COST_PER_CREDIT
+    user = request.current_user
+    ts = now_str()
 
-    with get_db() as db:
-        if not USE_PG:
-            db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()
-        u = row_to_dict(row)
-        if not u or int(u["balance"]) < cost:
-            db.rollback()
-            return jsonify({"ok": False, "error": "點數不足"}), 400
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT balance FROM users WHERE id = ?", (user["id"],))
+    row = cur.fetchone()
+    current_bal = int(row["balance"] if row else 0)
 
-        new_bal = int(u["balance"]) - cost
-        db.execute("UPDATE users SET balance = ? WHERE user_id = ?", (new_bal, uid))
-        db.execute(
-            "INSERT INTO logs (user_id, action, delta, note) VALUES (?, 'SPEND', ?, ?)",
-            (uid, -cost, f"投幣 {credits} 道")
-        )
-        db.execute("INSERT INTO coin_queue (credits, claimed) VALUES (?, 0)", (credits,))
-        db.commit()
+    if current_bal < cost:
+        conn.close()
+        return jsonify({"ok": False, "error": f"點數不足（需要 {cost} P，目前 {current_bal} P）"}), 400
 
-    return jsonify({"ok": True, "credits": credits, "cost": cost, "balance": new_bal})
+    new_bal = current_bal - cost
+    cur.execute("UPDATE users SET balance = ? WHERE id = ?", (new_bal, user["id"]))
+    cur.execute(
+        """
+        INSERT INTO coin_queue (user_id, credits, status, created_at)
+        VALUES (?, ?, 'pending', ?)
+        """,
+        (user["id"], credits, ts),
+    )
+    cur.execute(
+        """
+        INSERT INTO transactions (user_id, action, amount, detail, created_at)
+        VALUES (?, '手台投幣', ?, ?, ?)
+        """,
+        (user["id"], -cost, f"投幣 {credits} 道", ts),
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "ok": True,
+        "credits": credits,
+        "cost": cost,
+        "balance": new_bal,
+    })
 
 
-@app.route("/api/topup", methods=["POST", "GET"])
-def topup():
-    if not is_admin(request):
-        return jsonify({"ok": False, "error": "管理員權限驗證失敗"}), 403
-    data = request.get_json(silent=True) or request.args
-    uid = str(data.get("user_id", "")).strip()
+@app.route("/api/redeem", methods=["POST"])
+@login_required
+def api_redeem():
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    if not code:
+        return jsonify({"ok": False, "error": "請輸入兌換碼"}), 400
+
+    user = request.current_user
+    ts = now_str()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM redeem_codes WHERE code = ?", (code,))
+    rc = cur.fetchone()
+    if not rc:
+        conn.close()
+        return jsonify({"ok": False, "error": "找不到此兌換碼"}), 404
+    if rc["used_by"] is not None:
+        conn.close()
+        return jsonify({"ok": False, "error": "此兌換碼已被使用"}), 400
+
+    pts = int(rc["points"])
+    cur.execute(
+        "UPDATE redeem_codes SET used_by = ?, used_at = ? WHERE code = ?",
+        (user["id"], ts, code),
+    )
+    cur.execute(
+        "UPDATE users SET balance = balance + ?, bonus = bonus + ? WHERE id = ?",
+        (pts, pts, user["id"]),
+    )
+    cur.execute(
+        """
+        INSERT INTO transactions (user_id, action, amount, detail, created_at)
+        VALUES (?, '序號儲值', ?, ?, ?)
+        """,
+        (user["id"], pts, f"兌換碼 {code}", ts),
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({"ok": True, "points": pts})
+
+
+@app.route("/api/admin/grant", methods=["POST"])
+def api_admin_grant():
+    data = request.get_json(silent=True) or {}
+    admin_key = (data.get("admin_key") or "").strip()
+    username = (data.get("username") or "").strip()
     try:
         points = int(data.get("points", 0))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "點數必須為整數"}), 400
-    note = str(data.get("note", "社員加值")).strip() or "社員加值"
 
-    with get_db() as db:
-        row = db.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()
-        u = row_to_dict(row)
-        if not u:
-            return jsonify({"ok": False, "error": "查無此社員帳號"}), 404
-        new_bal = int(u["balance"]) + points
-        if new_bal < 0:
-            return jsonify({"ok": False, "error": "調整後餘額不可小於 0"}), 400
-        db.execute("UPDATE users SET balance = ? WHERE user_id = ?", (new_bal, uid))
-        db.execute(
-            "INSERT INTO logs (user_id, action, delta, note) VALUES (?, 'TOPUP', ?, ?)",
-            (uid, points, note)
+    if admin_key != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "管理員密鑰錯誤"}), 403
+    if not username or points == 0:
+        return jsonify({"ok": False, "error": "請輸入有效帳號與非零點數"}), 400
+
+    ts = now_str()
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM users WHERE username = ?", (username,))
+    target = cur.fetchone()
+    if not target:
+        conn.close()
+        return jsonify({"ok": False, "error": "找不到目標社員"}), 404
+
+    cur.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (points, target["id"]))
+    cur.execute(
+        """
+        INSERT INTO transactions (user_id, action, amount, detail, created_at)
+        VALUES (?, '幹部調點', ?, '管理員後台調整點數', ?)
+        """,
+        (target["id"], points, ts),
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({"ok": True})
+
+
+@app.route("/api/logs")
+@login_required
+def api_logs():
+    user = request.current_user
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT action, amount, detail, created_at
+        FROM transactions
+        WHERE user_id = ?
+        ORDER BY id DESC
+        LIMIT 30
+        """,
+        (user["id"],),
+    )
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "logs": rows})
+
+
+# ============================
+# 給本機 mai_bridge.py 呼叫的介面
+# ============================
+
+@app.route("/api/machine/heartbeat", methods=["POST"])
+def api_machine_heartbeat():
+    data = request.get_json(silent=True) or {}
+    machine_name = (data.get("machine_name") or "NDHU PIYAN 手台 #1").strip()
+    game_running = 1 if data.get("game_running", True) else 0
+    ts_now = time.time()
+
+    conn = get_db()
+    conn.execute(
+        """
+        UPDATE machine_heartbeat
+        SET machine_name = ?, game_running = ?, last_seen = ?
+        WHERE id = 1
+        """,
+        (machine_name, game_running, ts_now),
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({"ok": True, "server_time": ts_now})
+
+
+@app.route("/api/machine/status")
+def api_machine_status():
+    return jsonify(get_machine_status())
+
+
+@app.route("/api/pull_credits", methods=["GET", "POST"])
+def api_pull_credits():
+    """本機橋接程式定時拉取待投幣道數"""
+    ts = now_str()
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id, credits FROM coin_queue WHERE status = 'pending' ORDER BY id ASC")
+    rows = cur.fetchall()
+    total_credits = sum(int(r["credits"]) for r in rows)
+    ids = [int(r["id"]) for r in rows]
+
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        cur.execute(
+            f"UPDATE coin_queue SET status = 'pulled', pulled_at = ? WHERE id IN ({placeholders})",
+            [ts, *ids],
         )
-        db.commit()
+        conn.commit()
+    conn.close()
 
-    return jsonify({"ok": True, "user_id": uid, "balance": new_bal})
+    return jsonify({
+        "ok": True,
+        "credits": total_credits,
+        "pulled_count": len(ids),
+    })
 
 
-@app.route("/api/admin/overview")
-def admin_overview():
-    if not is_admin(request):
-        return jsonify({"ok": False, "error": "管理員權限驗證失敗"}), 403
-    with get_db() as db:
-        rows = db.execute(
-            "SELECT user_id, nickname, gender, balance, created_at FROM users ORDER BY created_at DESC"
-        ).fetchall()
-        users = [row_to_dict(r) for r in rows]
-    return jsonify({"ok": True, "machine_online": is_machine_online(), "users": users})
-
+init_db()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port)
