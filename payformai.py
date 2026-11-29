@@ -246,429 +246,957 @@ def get_logged_in_user(req):
 
 
 HTML_PAGE = """
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>NDHU 舞萌 Pay</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NDHU PIYAN研究社 · 社員點數與投幣系統</title>
   <style>
     :root {
-      --bg:#0f1117; --card:#191d27; --card2:#222836; --text:#f3f4f6;
-      --muted:#9ca3af; --accent:#00b894; --danger:#e17055; --blue:#0984e3;
-      --border:#2d3548; --warn:#f59e0b;
+      --bg-base: #f6f7fb;
+      --glass-bg: rgba(255, 255, 255, 0.74);
+      --glass-border: rgba(255, 255, 255, 0.85);
+      --card-bg: #ffffff;
+      --text-main: #22252a;
+      --text-sub: #6c727f;
+      --accent-green: #22c55e;
+      --accent-pink: #ff1e6e;
+      --accent-blue: #2563eb;
+      --accent-amber: #f59e0b;
+      --shadow-soft: 0 10px 28px rgba(31, 38, 66, 0.08);
+      --shadow-pill: 0 12px 30px rgba(31, 38, 66, 0.14);
     }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC",sans-serif; background:var(--bg); color:var(--text); }
-    .wrap { max-width:560px; margin:0 auto; padding:16px 14px 48px; }
-    .top-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; }
-    .brand { font-size:20px; font-weight:800; }
-    .pill { font-size:12px; padding:4px 10px; border-radius:999px; background:var(--card2); border:1px solid var(--border); color:var(--muted); }
-    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
-    .tab-btn { padding:11px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--muted); font-weight:700; cursor:pointer; }
-    .tab-btn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
-    .card { background:rgba(255,255,255,0.1); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:14px; }
-    .card-title { font-size:15px; font-weight:700; margin-bottom:10px; }
-    label { display:block; font-size:13px; color:var(--muted); margin-bottom:5px; margin-top:10px; }
-    input, select { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border); background:var(--card2); color:var(--text); font-size:15px; }
-    button { cursor:pointer; }
-    .btn-primary { width:100%; padding:12px; border:none; border-radius:12px; background:var(--accent); color:#fff; font-size:15px; font-weight:700; margin-top:12px; }
-    .btn-blue { background:var(--blue); }
-    .btn-warn { background:var(--warn); color:#111827; }
-    .btn-danger { background:var(--danger); color:#fff; }
-    .btn-ghost { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:8px 12px; border-radius:10px; font-size:13px; font-weight:600; }
-    .wallet-box { background:linear-gradient(135deg,#17332c,#1c273b); border:1px solid #2b4c47; border-radius:16px; padding:16px; margin-bottom:12px; }
-    .balance-num { font-size:36px; font-weight:900; color:#55efc4; margin:6px 0; }
-    .grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:10px; }
-    .spend-btn { padding:14px 8px; border:none; border-radius:12px; background:var(--accent); color:#fff; font-weight:800; font-size:15px; }
-    .msg { margin-top:10px; padding:10px 12px; border-radius:10px; font-size:13px; display:none; white-space:pre-line; line-height:1.5; }
-    .msg.ok { display:block; background:rgba(0,184,148,.16); border:1px solid rgba(0,184,148,.4); color:#7ef9d7; }
-    .msg.err { display:block; background:rgba(225,112,85,.16); border:1px solid rgba(225,112,85,.45); color:#ffab96; }
-    .log-item { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,.06); font-size:13px; }
-    .log-item:last-child { border-bottom:none; }
-    .delta-pos { color:#55efc4; font-weight:700; }
-    .delta-neg { color:#ff8a75; font-weight:700; }
-    .sub-text { font-size:12px; color:var(--muted); margin-top:4px; }
-    .hidden { display:none !important; }
-    .qr-box { display:flex; flex-direction:column; align-items:center; gap:10px; padding:14px; background:var(--card2); border-radius:14px; margin-top:12px; }
-    .qr-box canvas { background:#fff; padding:10px; border-radius:12px; }
-    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
-    th, td { padding:8px 6px; border-bottom:1px solid rgba(255,255,255,.07); text-align:left; }
-    th { color:var(--muted); font-weight:600; }
-    .status-banner { padding:10px 12px; border-radius:12px; font-size:13px; margin-top:10px; }
-    .status-offline { background:rgba(245,158,11,.14); border:1px solid rgba(245,158,11,.4); color:#fcd34d; }
-    .status-online { background:rgba(0,184,148,.15); border:1px solid rgba(0,184,148,.4); color:#6ee7b7; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      overflow-x: hidden;
+    }
+
+    /* 手機版型置中容器 */
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100vh;
+      position: relative;
+      background: var(--bg-base);
+      padding-bottom: 108px;
+      overflow: hidden;
+    }
+
+    /* 上半部二次元氛圍背景圖 + 底部白霧漸層融合 */
+    .hero-artwork {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 450px;
+      background-image:
+        linear-gradient(to bottom, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.05) 55%, rgba(246,247,251,0.92) 88%, #f6f7fb 100%),
+        url('https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=900&q=80');
+      background-size: cover;
+      background-position: center top;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .content-wrap {
+      position: relative;
+      z-index: 1;
+      padding: 16px 16px 24px;
+    }
+
+    /* 頂部圓形浮動工具列 */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    .circle-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: #2d3139;
+      font-size: 18px;
+      transition: transform 0.15s ease;
+    }
+    .circle-btn:active {
+      transform: scale(0.93);
+    }
+
+    .top-right-group {
+      display: flex;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #9ca3af;
+      box-shadow: 0 0 0 3px rgba(156, 163, 175, 0.25);
+    }
+    .status-dot.online {
+      background: var(--accent-green);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+    }
+    .status-dot.offline {
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
+    }
+
+    /* 上半部：左頭像ID + 右毛玻璃名片 */
+    .profile-row {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+
+    .avatar-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 88px;
+      flex-shrink: 0;
+    }
+
+    .avatar-ring {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      padding: 3px;
+      background: linear-gradient(135deg, #ffffff 0%, #dbeafe 100%);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+
+    .avatar-ring img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+      display: block;
+    }
+
+    .id-badge {
+      background: var(--accent-green);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 12px;
+      border-radius: 999px;
+      box-shadow: 0 4px 10px rgba(34, 197, 94, 0.32);
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+
+    /* 毛玻璃資訊卡 */
+    .glass-profile-card {
+      flex: 1;
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border);
+      border-radius: 22px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow-soft);
+      position: relative;
+    }
+
+    .qr-corner-icon {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      color: #1f2937;
+      cursor: pointer;
+    }
+
+    .user-title-line {
+      font-size: 17px;
+      font-weight: 700;
+      color: #18181b;
+      margin-top: 2px;
+      margin-bottom: 4px;
+      padding-right: 34px;
+      word-break: break-all;
+    }
+
+    .verify-link {
+      display: inline-block;
+      font-size: 13px;
+      color: var(--accent-blue);
+      text-decoration: underline;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+
+    .wallet-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #18181b;
+      margin-bottom: 6px;
+    }
+
+    .wallet-bonus {
+      color: var(--accent-amber);
+      font-weight: 700;
+    }
+
+    .ticket-line {
+      font-size: 13px;
+      color: #374151;
+      line-height: 1.45;
+    }
+
+    .ticket-line a {
+      color: var(--accent-blue);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    /* 中間：半透明網格投幣控制面板（仿圖中 4x3 毛玻璃格柵） */
+    .glass-grid-panel {
+      background: rgba(255, 255, 255, 0.56);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.78);
+      border-radius: 24px;
+      padding: 14px;
+      box-shadow: var(--shadow-soft);
+      margin-bottom: 10px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #1f2937;
+    }
+
+    .machine-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.85);
+      color: #374151;
+    }
+    .machine-pill.online {
+      color: #15803d;
+      background: rgba(220, 252, 231, 0.9);
+    }
+    .machine-pill.offline {
+      color: #b91c1c;
+      background: rgba(254, 226, 226, 0.9);
+    }
+
+    .coin-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .coin-slot-btn {
+      aspect-ratio: 1.15 / 1;
+      border-radius: 20px;
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+      background: linear-gradient(145deg, rgba(255,255,255,0.78), rgba(244,240,255,0.52));
+      box-shadow: inset 0 2px 6px rgba(255,255,255,0.8), 0 4px 12px rgba(31, 38, 66, 0.06);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      padding: 8px 4px;
+      color: #1f2937;
+    }
+
+    .coin-slot-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      background: rgba(255, 255, 255, 0.92);
+    }
+
+    .coin-slot-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .coin-slot-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .slot-main {
+      font-size: 16px;
+      font-weight: 800;
+      color: #111827;
+    }
+
+    .slot-sub {
+      font-size: 11px;
+      color: #6b7280;
+      margin-top: 3px;
+      font-weight: 600;
+    }
+
+    /* 輪播指示點裝飾 */
+    .pager-dots {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      margin: 8px 0 14px;
+    }
+    .pager-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #cbd5e1;
+    }
+    .pager-dots span.active {
+      width: 16px;
+      background: #475569;
+    }
+
+    /* 下半部：白色圓角看板卡（仿立繪 + 進度條） */
+    .board-card {
+      background: var(--card-bg);
+      border-radius: 26px;
+      padding: 16px;
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .chibi-box {
+      width: 112px;
+      flex-shrink: 0;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+    }
+
+    .chibi-box img {
+      width: 108px;
+      height: 156px;
+      object-fit: cover;
+      border-radius: 18px;
+      background: #fdf2f8;
+    }
+
+    .stats-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .heart-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #94a3b8, #64748b);
+      transition: width 0.3s ease;
+    }
+
+    .sub-stat-box {
+      background: #f8fafc;
+      border: 1px solid #eef2f6;
+      border-radius: 16px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .sub-stat-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+
+    .meta-list {
+      font-size: 12px;
+      color: #4b5563;
+      line-height: 1.65;
+    }
+
+    /* 分頁區塊切換 */
+    .tab-section {
+      display: none;
+    }
+    .tab-section.active {
+      display: block;
+    }
+
+    /* 一般白底卡片（紀錄 / 儲值 / 登入表單） */
+    .white-card {
+      background: #ffffff;
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: var(--shadow-soft);
+      margin-bottom: 14px;
+    }
+
+    .white-card h3 {
+      font-size: 16px;
+      margin-bottom: 12px;
+      color: #111827;
+    }
+
+    .input-group {
+      margin-bottom: 12px;
+    }
+    .input-group label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #4b5563;
+      margin-bottom: 5px;
+    }
+    .input-group input, .input-group select {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    .input-group input:focus {
+      border-color: var(--accent-pink);
+      background: #ffffff;
+    }
+
+    .primary-btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #ff2a7a 0%, #ff5e99 100%);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(255, 30, 110, 0.28);
+    }
+    .primary-btn:active {
+      transform: scale(0.98);
+    }
+
+    .log-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 13px;
+    }
+    .log-item:last-child {
+      border-bottom: none;
+    }
+
+    /* 底部懸浮膠囊導航列（仿圖中底部設計） */
+    .bottom-nav-wrap {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 32px);
+      max-width: 408px;
+      z-index: 50;
+    }
+
+    .bottom-pill {
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-radius: 999px;
+      height: 62px;
+      padding: 0 14px;
+      box-shadow: var(--shadow-pill);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      position: relative;
+    }
+
+    .nav-btn {
+      background: none;
+      border: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      color: #374151;
+      cursor: pointer;
+      transition: transform 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-btn.active {
+      color: var(--accent-pink);
+    }
+
+    .nav-center-fab {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: #f1f5f9;
+      border: 4px solid #ffffff;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      color: var(--accent-pink);
+      cursor: pointer;
+      margin-top: -8px;
+      transition: transform 0.15s ease;
+    }
+    .nav-center-fab:active {
+      transform: scale(0.92);
+    }
+
+    /* Toast 提示 */
+    .toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(24, 24, 27, 0.88);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .toast.show {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="top-bar">
-    <div class="brand">NDHU 舞萌 Pay</div>
-    <div class="pill" id="machineBadge">舞萌：未開機</div>
-  </div>
+  <div class="app-shell">
+    <!-- 上半部柔和二次元背景 -->
+    <div class="hero-artwork"></div>
 
-  <div class="tabs">
-    <button class="tab-btn active" id="tabUser" onclick="switchTab('user')">社員帳號與錢包</button>
-    <button class="tab-btn" id="tabAdmin" onclick="switchTab('admin')">管理員與 QR</button>
-  </div>
-
-  <div id="userView">
-    <div class="card" id="authCard">
-      <div class="card-title">社員登入 / 註冊</div>
-      <label>模式</label>
-      <select id="authMode" onchange="toggleRegisterFields()">
-        <option value="login">登入已有帳號</option>
-        <option value="register">註冊新帳號</option>
-      </select>
-      <label>帳號 ID</label>
-      <input id="authUserId" placeholder="例如 ndhu01" autocomplete="username" />
-      <div id="registerFields" class="hidden">
-        <label>社團暱稱</label>
-        <input id="authNickname" placeholder="例如 小明" />
-        <label>性別</label>
-        <select id="authGender">
-          <option value="男">男</option>
-          <option value="女">女</option>
-          <option value="其他">其他</option>
-          <option value="不透露">不透露</option>
-        </select>
+    <div class="content-wrap">
+      <!-- 頂部浮動圓形按鈕 -->
+      <div class="top-bar">
+        <button class="circle-btn" onclick="refreshAll()" title="機台狀態">
+          <span id="topStatusDot" class="status-dot"></span>
+        </button>
+        <div class="top-right-group">
+          <button class="circle-btn" onclick="switchTab('topup')" title="點數儲值">✏️</button>
+          <button class="circle-btn" onclick="switchTab('account')" title="帳號與設定">⚙️</button>
+        </div>
       </div>
-      <label>密碼</label>
-      <input id="authPassword" type="password" placeholder="輸入密碼" autocomplete="current-password" />
-      <button class="btn-primary" onclick="submitAuth()">確認送出</button>
-      <div id="authMsg" class="msg"></div>
-    </div>
 
-    <div class="card hidden" id="walletCard">
-      <div class="wallet-box">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-          <div>
-            <div style="font-size:14px; font-weight:700;" id="meTitle">社員</div>
-            <div class="sub-text" id="meMeta">帳號：- · 性別：-</div>
+      <!-- 主分頁：首頁總覽 + 快捷投幣 -->
+      <div id="tab-home" class="tab-section active">
+        <!-- 個人毛玻璃名片區 -->
+        <div class="profile-row">
+          <div class="avatar-col">
+            <div class="avatar-ring">
+              <img src="https://images.unsplash.com/photo-1618336753974-aae8e04506aa?auto=format&fit=crop&w=300&q=80" alt="Avatar" />
+            </div>
+            <div class="id-badge" id="userIdBadge">ID --</div>
           </div>
-          <button class="btn-ghost" onclick="logout()">登出</button>
+
+          <div class="glass-profile-card">
+            <div class="qr-corner-icon" onclick="refreshAll()" title="重新整理">⊞</div>
+            <div style="font-size: 12px; color: #4b5563;">👤</div>
+            <div class="user-title-line" id="displayUsername">未登入社員</div>
+            <a class="verify-link" id="verifyStatusLink" onclick="switchTab('account')">(點擊登入 / 切換帳號)</a>
+
+            <div class="wallet-line">
+              <span>💳</span>
+              <span id="walletBalance">0</span>
+              <span class="wallet-bonus">+0</span>
+              <span>P</span>
+            </div>
+
+            <div class="ticket-line">
+              🎟️ 可投 <strong id="availableCredits">0</strong> 道，NDHU PIYAN研究社 (<a onclick="switchTab('topup')">儲值</a>)
+            </div>
+          </div>
         </div>
-        <div class="balance-num" id="meBalance">0 點</div>
-        <div class="sub-text" id="meAffordable">可投道數：0 道</div>
-      </div>
 
-      <div id="spendArea" class="hidden">
-        <div class="card-title">選擇投幣道數</div>
-        <div class="grid-3">
-          <button class="spend-btn" onclick="spendCredits(1)">投 1 道<br><span style="font-size:11px; font-weight:500;">-10 點</span></button>
-          <button class="spend-btn" onclick="spendCredits(2)">投 2 道<br><span style="font-size:11px; font-weight:500;">-20 點</span></button>
-          <button class="spend-btn btn-blue" onclick="spendCredits(3)">投 3 道<br><span style="font-size:11px; font-weight:500;">-30 點</span></button>
+        <!-- 中間毛玻璃格柵投幣面板 -->
+        <div class="glass-grid-panel">
+          <div class="panel-header">
+            <span class="panel-title">🎮 手台快捷投幣</span>
+            <span class="machine-pill" id="machineStatusPill">偵測機台中...</span>
+          </div>
+
+          <div class="coin-grid" id="coinGrid">
+            <button class="coin-slot-btn" onclick="insertCredit(1)">
+              <span class="slot-main">投 1 道</span>
+              <span class="slot-sub">-10 P</span>
+            </button>
+            <button class="coin-slot-btn" onclick="insertCredit(2)">
+              <span class="slot-main">投 2 道</span>
+              <span class="slot-sub">-20 P</span>
+            </button>
+            <button class="coin-slot-btn" onclick="insertCredit(3)">
+              <span class="slot-main">投 3 道</span>
+              <span class="slot-sub">-30 P</span>
+            </button>
+            <button class="coin-slot-btn" onclick="switchTab('topup')">
+              <span class="slot-main">➕ 儲值</span>
+              <span class="slot-sub">補充點數</span>
+            </button>
+            <button class="coin-slot-btn" onclick="switchTab('logs')">
+              <span class="slot-main">📜 紀錄</span>
+              <span class="slot-sub">扣點明細</span>
+            </button>
+            <button class="coin-slot-btn" onclick="refreshAll()">
+              <span class="slot-main">🔄 同步</span>
+              <span class="slot-sub">刷新狀態</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pager-dots">
+          <span class="active"></span>
+          <span></span>
+        </div>
+
+        <!-- 下半部白色圓角進度卡（仿圖中立繪 + 進度條） -->
+        <div class="board-card">
+          <div class="chibi-box">
+            <img src="https://images.unsplash.com/photo-1580477667995-2b94f01c9516?auto=format&fit=crop&w=320&q=80" alt="Mascot" />
+          </div>
+          <div class="stats-col">
+            <div class="heart-row">
+              <span>❤️ 機台在線度</span>
+              <span style="color: #facc15;">⚡</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="onlineBar" style="width: 15%;"></div>
+            </div>
+
+            <div class="sub-stat-box">
+              <div class="sub-stat-line">
+                <span>🎮 剩餘可用點數</span>
+                <span style="color: #eab308;" id="miniPointText">0 P</span>
+              </div>
+              <div class="progress-track" style="margin-bottom: 8px;">
+                <div class="progress-fill" id="pointBar" style="width: 30%; background: #60a5fa;"></div>
+              </div>
+              <div class="sub-stat-line" style="margin-bottom: 0;">
+                <span>🎁 本次投幣佇列</span>
+                <span style="color: #f59e0b;" id="queueStatText">0 道待發</span>
+              </div>
+            </div>
+
+            <div class="meta-list">
+              <div>🎁 每道消耗：<strong>10 P</strong>（開機預設前 2 道社團福利）</div>
+              <div>📅 機台狀態：<span id="machineLastSeen">等待回報中</span></div>
+              <div>🔄 社團據點：NDHU PIYAN研究社</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div id="offlineBanner" class="status-banner status-offline">
-        目前舞萌未開機，已自動隱藏投幣按鈕（你仍可正常查看點數餘額與交易紀錄）。
+      <!-- 分頁：交易與投幣紀錄 -->
+      <div id="tab-logs" class="tab-section">
+        <div class="white-card">
+          <h3>📜 最近點數與投幣紀錄</h3>
+          <div id="logListContainer">
+            <div style="color:#6b7280; font-size:13px;">載入紀錄中...</div>
+          </div>
+        </div>
       </div>
 
-      <button class="btn-ghost" style="width:100%; margin-top:10px; padding:10px;" onclick="refreshAll()">重新整理餘額與狀態</button>
-      <div id="walletMsg" class="msg"></div>
+      <!-- 分頁：儲值 / 兌換點數 -->
+      <div id="tab-topup" class="tab-section">
+        <div class="white-card">
+          <h3>💳 社員點數儲值 / 序號兌換</h3>
+          <div class="input-group">
+            <label>輸入儲值序號或管理員加點代碼</label>
+            <input type="text" id="redeemCodeInput" placeholder="請輸入代碼或聯絡幹部儲值" />
+          </div>
+          <button class="primary-btn" onclick="submitRedeem()">確認兌換點數</button>
+        </div>
+      </div>
+
+      <!-- 分頁：帳號登入 / 註冊 / 登出 -->
+      <div id="tab-account" class="tab-section">
+        <div class="white-card">
+          <h3>👤 社員帳號登入 / 註冊</h3>
+          <div class="input-group">
+            <label>社員帳號（學號或暱稱）</label>
+            <input type="text" id="authUsername" placeholder="例如：MoonMaple0324" />
+          </div>
+          <div class="input-group">
+            <label>密碼</label>
+            <input type="password" id="authPassword" placeholder="請輸入密碼" />
+          </div>
+          <div style="display:flex; gap:10px;">
+            <button class="primary-btn" onclick="doAuth('/api/login')">登入帳號</button>
+            <button class="primary-btn" style="background:#3b82f6; box-shadow:none;" onclick="doAuth('/api/register')">快速註冊</button>
+          </div>
+          <button class="primary-btn" style="margin-top:10px; background:#e2e8f0; color:#334155; box-shadow:none;" onclick="doLogout()">登出目前帳號</button>
+        </div>
+      </div>
     </div>
 
-    <div class="card hidden" id="logsCard">
-      <div class="card-title">我的點數紀錄</div>
-      <div id="logsList"><div class="sub-text">尚無紀錄</div></div>
+    <!-- 底部懸浮膠囊導航列 -->
+    <div class="bottom-nav-wrap">
+      <div class="bottom-pill">
+        <button class="nav-btn" onclick="switchTab('home')" title="機台與投幣">🎮</button>
+        <button class="nav-btn" onclick="switchTab('logs')" title="交易紀錄">📅</button>
+        <button class="nav-center-fab" onclick="switchTab('home')" title="首頁">🏠</button>
+        <button class="nav-btn" onclick="switchTab('topup')" title="點數儲值">🎁</button>
+        <button class="nav-btn" onclick="switchTab('account')" title="帳號設定">🖼️</button>
+      </div>
     </div>
   </div>
 
-  <div id="adminView" class="hidden">
-    <div class="card">
-      <div class="card-title">管理員驗證與舞萌開機控制</div>
-      <label>Admin Token</label>
-      <input id="adminTokenInput" type="password" placeholder="輸入管理員金鑰" />
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px;">
-        <button class="btn-primary" style="margin-top:0;" onclick="setMachine(true)">切換：舞萌已開機（開放投幣）</button>
-        <button class="btn-primary btn-warn" style="margin-top:0;" onclick="setMachine(false)">切換：舞萌未開機（隱藏投幣）</button>
-      </div>
-      <button class="btn-primary btn-blue" onclick="loadAdminOverview()">載入社員名單與後台總覽</button>
-      <div id="adminMsg" class="msg"></div>
-    </div>
+  <div id="toast" class="toast"></div>
 
-    <div class="card">
-      <div class="card-title">社員點數加值／調整</div>
-      <label>社員帳號 ID</label>
-      <input id="topupUserId" placeholder="例如 ndhu01" />
-      <label>調整點數（可填正數加值，也可填負數扣點）</label>
-      <input id="topupPoints" type="number" value="100" />
-      <label>備註</label>
-      <input id="topupNote" value="社員加值" />
-      <button class="btn-primary" onclick="doTopup()">執行點數調整</button>
-      <div id="topupMsg" class="msg"></div>
-    </div>
+  <script>
+    const COST_PER_CREDIT = 10;
 
-    <div class="card">
-      <div class="card-title">共用掃碼入口 QR Code</div>
-      <label>入口網址（預設目前網址）</label>
-      <input id="qrUrlInput" />
-      <button class="btn-primary btn-blue" onclick="renderQr()">產生 / 更新 QR Code</button>
-      <div class="qr-box">
-        <canvas id="qrCanvas" width="180" height="180"></canvas>
-        <div class="sub-text" id="qrUrlText" style="word-break:break-all; text-align:center;"></div>
-      </div>
-    </div>
-
-    <div class="card hidden" id="adminUsersCard">
-      <div class="card-title">社員名單</div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr><th>帳號</th><th>暱稱</th><th>性別</th><th>餘額</th></tr>
-          </thead>
-          <tbody id="adminUsersBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-
-<script>
-const SESSION_KEY = "ndhu_maimai_session";
-const ADMIN_KEY = "ndhu_maimai_admin";
-let machineOnline = false;
-
-function showMsg(id, text, isErr=false) {
-  const el = document.getElementById(id);
-  el.textContent = text;
-  el.className = "msg " + (isErr ? "err" : "ok");
-}
-
-function switchTab(tab) {
-  const isUser = tab === "user";
-  document.getElementById("tabUser").classList.toggle("active", isUser);
-  document.getElementById("tabAdmin").classList.toggle("active", !isUser);
-  document.getElementById("userView").classList.toggle("hidden", !isUser);
-  document.getElementById("adminView").classList.toggle("hidden", isUser);
-  if (!isUser) {
-    const savedTok = localStorage.getItem(ADMIN_KEY);
-    if (savedTok && !document.getElementById("adminTokenInput").value) {
-      document.getElementById("adminTokenInput").value = savedTok;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2400);
     }
-    if (!document.getElementById("qrUrlInput").value) {
-      document.getElementById("qrUrlInput").value = window.location.origin + "/";
-      renderQr();
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-section").forEach(el => el.classList.remove("active"));
+      const target = document.getElementById("tab-" + name);
+      if (target) target.classList.add("active");
+      if (name === "logs") loadLogs();
     }
-  }
-}
 
-function toggleRegisterFields() {
-  const mode = document.getElementById("authMode").value;
-  document.getElementById("registerFields").classList.toggle("hidden", mode !== "register");
-}
+    async function refreshAll() {
+      try {
+        // 1. 取得機台在線狀態
+        const stRes = await fetch("/api/machine/status");
+        const stData = await stRes.json();
+        const isOnline = Boolean(stData.online);
 
-function applyMachineUI(online) {
-  machineOnline = Boolean(online);
-  const badge = document.getElementById("machineBadge");
-  badge.textContent = machineOnline ? "舞萌：已開機" : "舞萌：未開機";
-  badge.style.color = machineOnline ? "#6ee7b7" : "#fcd34d";
-  document.getElementById("spendArea").classList.toggle("hidden", !machineOnline);
-  document.getElementById("offlineBanner").classList.toggle("hidden", machineOnline);
-}
+        const dot = document.getElementById("topStatusDot");
+        const pill = document.getElementById("machineStatusPill");
+        const onlineBar = document.getElementById("onlineBar");
+        const lastSeen = document.getElementById("machineLastSeen");
 
-async function syncMachineStatus() {
-  const res = await fetch("/api/machine/status");
-  const data = await res.json();
-  if (res.ok) applyMachineUI(data.online);
-}
+        dot.className = "status-dot " + (isOnline ? "online" : "offline");
+        pill.className = "machine-pill " + (isOnline ? "online" : "offline");
+        pill.textContent = isOnline ? "● 舞萌在線中" : "○ 機台離線";
+        onlineBar.style.width = isOnline ? "100%" : "15%";
+        onlineBar.style.background = isOnline ? "linear-gradient(90deg, #4ade80, #22c55e)" : "#cbd5e1";
+        lastSeen.textContent = isOnline ? "連線正常（可投幣）" : "目前未開啟遊戲";
 
-async function submitAuth() {
-  const mode = document.getElementById("authMode").value;
-  const uid = document.getElementById("authUserId").value.trim();
-  const pw = document.getElementById("authPassword").value;
-  const nick = document.getElementById("authNickname").value.trim();
-  const gender = document.getElementById("authGender").value;
+        // 離線時停用前三個投幣格
+        const slotBtns = document.querySelectorAll("#coinGrid .coin-slot-btn");
+        [0, 1, 2].forEach(idx => {
+          if (slotBtns[idx]) slotBtns[idx].disabled = !isOnline;
+        });
+      } catch (e) {
+        console.error(e);
+      }
 
-  const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-  const payload = mode === "login"
-    ? { user_id: uid, password: pw }
-    : { user_id: uid, password: pw, nickname: nick, gender: gender };
-
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) return showMsg("authMsg", data.error || "操作失敗", true);
-
-  localStorage.setItem(SESSION_KEY, data.session_token);
-  showMsg("authMsg", mode === "login" ? "登入成功！" : "註冊成功！");
-  await refreshAll();
-}
-
-function logout() {
-  localStorage.removeItem(SESSION_KEY);
-  document.getElementById("walletCard").classList.add("hidden");
-  document.getElementById("logsCard").classList.add("hidden");
-  document.getElementById("authCard").classList.remove("hidden");
-}
-
-function renderLogs(logs, fallbackUserId) {
-  const box = document.getElementById("logsList");
-  if (!logs || logs.length === 0) {
-    box.innerHTML = '<div class="sub-text">尚無點數紀錄</div>';
-    return;
-  }
-  box.innerHTML = logs.map(l => {
-    const uid = l.user_id || fallbackUserId || "";
-    const delta = Number(l.delta || 0);
-    const sign = delta > 0 ? "+" : "";
-    const cls = delta >= 0 ? "delta-pos" : "delta-neg";
-    return `
-      <div class="log-item">
-        <div>
-          <div><strong>${uid}</strong> · ${l.note || l.action || ""}</div>
-          <div class="sub-text">${l.created_at || ""}</div>
-        </div>
-        <div class="${cls}">${sign}${delta} 點</div>
-      </div>
-    `;
-  }).join("");
-}
-
-async function refreshAll() {
-  await syncMachineStatus();
-  const tok = localStorage.getItem(SESSION_KEY);
-  if (!tok) return;
-  const res = await fetch("/api/me", { headers: { "X-Session-Token": tok } });
-  const data = await res.json();
-  if (!res.ok) return logout();
-
-  document.getElementById("authCard").classList.add("hidden");
-  document.getElementById("walletCard").classList.remove("hidden");
-  document.getElementById("logsCard").classList.remove("hidden");
-
-  document.getElementById("meTitle").textContent = data.nickname;
-  document.getElementById("meMeta").textContent = `帳號：${data.user_id} · 性別：${data.gender || "未設定"}`;
-  const bal = Number(data.balance || 0);
-  document.getElementById("meBalance").textContent = `${bal} 點`;
-  document.getElementById("meAffordable").textContent = `可投道數：${Math.floor(bal / 10)} 道`;
-  renderLogs(data.logs || [], data.user_id);
-}
-
-async function spendCredits(credits) {
-  if (!machineOnline) {
-    return showMsg("walletMsg", "舞萌目前未開機，暫停投幣", true);
-  }
-  const tok = localStorage.getItem(SESSION_KEY);
-  const res = await fetch("/api/spend", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Session-Token": tok },
-    body: JSON.stringify({ credits })
-  });
-  const data = await res.json();
-  if (!res.ok) return showMsg("walletMsg", data.error || "扣點失敗", true);
-  showMsg("walletMsg", `已扣 ${data.cost} 點（投 ${data.credits} 道），剩餘 ${data.balance} 點`);
-  await refreshAll();
-}
-
-function getAdminToken() {
-  const val = document.getElementById("adminTokenInput").value.trim();
-  if (val) localStorage.setItem(ADMIN_KEY, val);
-  return val;
-}
-
-async function setMachine(online) {
-  const token = getAdminToken();
-  const res = await fetch("/api/machine/status", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Token": token },
-    body: JSON.stringify({ online })
-  });
-  const data = await res.json();
-  if (!res.ok) return showMsg("adminMsg", data.error || "驗證失敗", true);
-  applyMachineUI(data.online);
-  showMsg("adminMsg", data.online ? "已切換為：舞萌已開機（開放投幣）" : "已切換為：舞萌未開機（隱藏投幣）");
-}
-
-async function loadAdminOverview() {
-  const token = getAdminToken();
-  const res = await fetch("/api/admin/overview", { headers: { "X-Admin-Token": token } });
-  const data = await res.json();
-  if (!res.ok) return showMsg("adminMsg", data.error || "驗證失敗", true);
-
-  applyMachineUI(data.machine_online);
-  document.getElementById("adminUsersCard").classList.remove("hidden");
-  document.getElementById("adminUsersBody").innerHTML = (data.users || []).map(u => `
-    <tr>
-      <td>${u.user_id}</td>
-      <td>${u.nickname}</td>
-      <td>${u.gender || "未設定"}</td>
-      <td><strong>${u.balance}</strong></td>
-    </tr>
-  `).join("");
-  showMsg("adminMsg", `已載入 ${data.users.length} 位社員資料`);
-}
-
-async function doTopup() {
-  const token = getAdminToken();
-  const uid = document.getElementById("topupUserId").value.trim();
-  const points = parseInt(document.getElementById("topupPoints").value, 10);
-  const note = document.getElementById("topupNote").value.trim() || "社員加值";
-
-  const res = await fetch("/api/topup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Token": token },
-    body: JSON.stringify({ user_id: uid, points, note })
-  });
-  const data = await res.json();
-  if (!res.ok) return showMsg("topupMsg", data.error || "加值失敗", true);
-  showMsg("topupMsg", `已更新 ${data.user_id} 餘額為 ${data.balance} 點`);
-  await refreshAll();
-}
-
-// 輕量純前端 QR 矩陣產生器（支援常見網址長度）
-function renderQr() {
-  const url = document.getElementById("qrUrlInput").value.trim() || (window.location.origin + "/");
-  document.getElementById("qrUrlText").textContent = url;
-  const canvas = document.getElementById("qrCanvas");
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // 簡化高可讀性矩陣繪製（若需標準 QR 編碼建議搭配 qrcode 套件）
-  const size = 25;
-  const cell = Math.floor((canvas.width - 20) / size);
-  const offset = Math.floor((canvas.width - size * cell) / 2);
-
-  let hash = 2166136261 >>> 0;
-  for (let i = 0; i < url.length; i++) {
-    hash ^= url.charCodeAt(i);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-
-  function drawFinder(gx, gy) {
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(offset + gx * cell, offset + gy * cell, 7 * cell, 7 * cell);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(offset + (gx + 1) * cell, offset + (gy + 1) * cell, 5 * cell, 5 * cell);
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(offset + (gx + 2) * cell, offset + (gy + 2) * cell, 3 * cell, 3 * cell);
-  }
-
-  drawFinder(0, 0);
-  drawFinder(size - 7, 0);
-  drawFinder(0, size - 7);
-
-  ctx.fillStyle = "#111827";
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const inFinder = (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
-      if (inFinder) continue;
-      const bit = ((hash ^ (r * 131 + c * 97 + url.charCodeAt((r * size + c) % url.length))) >>> ((r + c) % 16)) & 1;
-      if (bit) {
-        ctx.fillRect(offset + c * cell, offset + r * cell, cell, cell);
+      try {
+        // 2. 取得目前使用者資料（相容 /api/me 或 /api/user）
+        const meRes = await fetch("/api/me");
+        if (meRes.ok) {
+          const me = await meRes.json();
+          if (me.user || me.username) {
+            const u = me.user || me;
+            const bal = Number(u.balance ?? u.points ?? 0);
+            document.getElementById("displayUsername").textContent = u.username || "社員";
+            document.getElementById("userIdBadge").textContent = "ID " + (u.id || "1001");
+            document.getElementById("verifyStatusLink").textContent = "(已登入 · 點擊管理)";
+            document.getElementById("walletBalance").textContent = bal;
+            document.getElementById("miniPointText").textContent = bal + " P";
+            document.getElementById("availableCredits").textContent = Math.floor(bal / COST_PER_CREDIT);
+            document.getElementById("pointBar").style.width = Math.min(100, (bal / 360) * 100) + "%";
+          }
+        }
+      } catch (e) {
+        console.error(e);
       }
     }
-  }
-}
 
-refreshAll();
-renderQr();
-</script>
+    async function insertCredit(count) {
+      try {
+        const res = await fetch("/api/insert_coin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credits: count })
+        });
+        const data = await res.json();
+        if (res.ok && (data.ok || data.success)) {
+          showToast(`✅ 已送出投幣 ${count} 道！請稍候機台加道`);
+          refreshAll();
+        } else {
+          showToast(data.error || data.message || "❌ 投幣失敗，請確認點數或登入狀態");
+        }
+      } catch (e) {
+        showToast("❌ 網路連線異常");
+      }
+    }
+
+    async function doAuth(endpoint) {
+      const username = document.getElementById("authUsername").value.trim();
+      const password = document.getElementById("authPassword").value.trim();
+      if (!username || !password) {
+        showToast("請輸入帳號與密碼");
+        return;
+      }
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (res.ok && (data.ok || data.success)) {
+          showToast("✅ 成功！");
+          switchTab("home");
+          refreshAll();
+        } else {
+          showToast(data.error || data.message || "❌ 操作失敗");
+        }
+      } catch (e) {
+        showToast("❌ 無法連線至伺服器");
+      }
+    }
+
+    async function doLogout() {
+      await fetch("/api/logout", { method: "POST" });
+      showToast("已登出帳號");
+      document.getElementById("displayUsername").textContent = "未登入社員";
+      document.getElementById("userIdBadge").textContent = "ID --";
+      document.getElementById("walletBalance").textContent = "0";
+      switchTab("home");
+    }
+
+    async function loadLogs() {
+      const box = document.getElementById("logListContainer");
+      try {
+        const res = await fetch("/api/logs");
+        const data = await res.json();
+        const items = data.logs || data.records || [];
+        if (!items.length) {
+          box.innerHTML = '<div style="color:#6b7280; font-size:13px;">目前尚無紀錄</div>';
+          return;
+        }
+        box.innerHTML = items.map(it => `
+          <div class="log-item">
+            <div>
+              <div style="font-weight:700;">${it.action || it.type || "點數變動"}</div>
+              <div style="font-size:11px; color:#9ca3af;">${it.created_at || it.time || ""}</div>
+            </div>
+            <div style="font-weight:700; color:${(it.amount || 0) >= 0 ? '#16a34a' : '#ef4444'};">
+              ${(it.amount || 0) >= 0 ? '+' : ''}${it.amount || 0} P
+            </div>
+          </div>
+        `).join("");
+      } catch (e) {
+        box.innerHTML = '<div style="color:#6b7280; font-size:13px;">無法讀取紀錄</div>';
+      }
+    }
+
+    async function submitRedeem() {
+      const code = document.getElementById("redeemCodeInput").value.trim();
+      if (!code) return showToast("請輸入儲值代碼");
+      try {
+        const res = await fetch("/api/redeem", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code })
+        });
+        const data = await res.json();
+        if (res.ok && (data.ok || data.success)) {
+          showToast("🎉 儲值成功！");
+          document.getElementById("redeemCodeInput").value = "";
+          switchTab("home");
+          refreshAll();
+        } else {
+          showToast(data.error || "序號無效或已使用");
+        }
+      } catch (e) {
+        showToast("連線失敗");
+      }
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 15000);
+  </script>
 </body>
 </html>
 """
