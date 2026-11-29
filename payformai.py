@@ -19,15 +19,15 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "ndhu-piyan-secret-key-2
 
 # 若要使用持久化儲存，可在 Render 設定 DISK_PATH 或直接放同目錄
 DB_PATH = os.environ.get("DB_PATH", "maimai_wallet.db")
-ADMIN_KEY = os.environ.get("ADMIN_KEY", "piyan-admin-2026")
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "1919810")
 COST_PER_CREDIT = int(os.environ.get("COST_PER_CREDIT", "10"))
 MACHINE_ONLINE_TIMEOUT = int(os.environ.get("MACHINE_ONLINE_TIMEOUT", "120"))
 
 # 預設初始兌換碼（可透過環境變數或管理員後台新增）
 DEFAULT_REDEEM_CODES = {
-    "PIYAN50": 50,
+    "PIYAN50": 10,
     "WELCOME30": 30,
-    "MAIMAI100": 100,
+    "MAIMAI10": 10,
 }
 
 # 機台最新回報狀態（記憶體快取 + 資料庫同步）
@@ -131,7 +131,7 @@ def init_db():
             INSERT INTO users (username, password_hash, balance, bonus, is_admin, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            ("MoonMaple0324", generate_password_hash("123456"), 150, 0, 1, now_str),
+            ("test", generate_password_hash("1111"), 150, 0, 1, now_str),
         )
 
     conn.commit()
@@ -906,7 +906,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
             </div>
 
             <div class="meta-list">
-              <div>🎁 單價：<strong>__COST__ P / 道</strong>（開機前 2 道社團福利）</div>
+              <div>🎁 單價：<strong>__COST__ P / 道</strong></div>
               <div>📅 回報：<span id="machineLastSeen">尚未回報</span></div>
               <div>🔄 據點：NDHU PIYAN研究社</div>
             </div>
@@ -929,7 +929,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="white-card">
           <h3>💳 兌換點數序號</h3>
           <div class="input-group">
-            <label>輸入序號（例如：PIYAN50、WELCOME30、MAIMAI100）</label>
+            <label>請輸入序號(例如：MAIMAI10)</label>
             <input type="text" id="redeemCodeInput" placeholder="輸入兌換碼" />
           </div>
           <button class="primary-btn" onclick="submitRedeem()">確認兌換</button>
@@ -938,8 +938,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="white-card">
           <h3>🛠️ 幹部快速加點 / 產生序號</h3>
           <div class="input-group">
-            <label>管理員密鑰（ADMIN_KEY）</label>
-            <input type="password" id="adminKeyInput" placeholder="輸入管理員密鑰" />
+            <label>管理員的小秘密（ADMIN_KEY）</label>
+            <input type="password" id="adminKeyInput" placeholder="輸入管管小祕密" />
           </div>
           <div class="input-group">
             <label>目標社員帳號</label>
