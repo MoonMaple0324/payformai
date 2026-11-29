@@ -25,17 +25,16 @@ if USE_PG:
         raise RuntimeError("偵測到 DATABASE_URL，但尚未安裝 psycopg2-binary，請加入 requirements.txt")
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "x50pay-maimai-secret-2026")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "NDHU_MAIMAI")
 
-DB_PATH = os.environ.get("DB_PATH", "x50pay_maimai.db")
-ADMIN_KEY = os.environ.get("ADMIN_KEY", "piyan-admin-2026")
+DB_PATH = os.environ.get("DB_PATH", "NDHU_maimai.db")
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "1919810")
 COST_PER_CREDIT = int(os.environ.get("COST_PER_CREDIT", "10"))
 MACHINE_ONLINE_TIMEOUT = int(os.environ.get("MACHINE_ONLINE_TIMEOUT", "90"))
 
 DEFAULT_CODES = {
-    "X50PAY": 50,
-    "PIYAN30": 30,
-    "MAIMAI100": 100,
+    "NDHU": 10,
+    "IMNEWBIE": 20,
 }
 
 
@@ -193,7 +192,7 @@ def init_db():
         db.execute(
             """
             INSERT INTO machine_heartbeat (id, machine_name, game_running, last_seen)
-            VALUES (1, 'X50 手台 #1', 0, 0)
+            VALUES (1, 'HANDEVICE', 0, 0)
             ON CONFLICT (id) DO NOTHING
             """
         )
@@ -210,7 +209,7 @@ def init_db():
 
         cur = db.execute("SELECT COUNT(*) AS cnt FROM users")
         row = cur.fetchone()
-        cnt = int(row["cnt"] if db.is_pg else row["cnt"])
+        cnt = int(row["cnt"] if row else 0)
         if cnt == 0:
             ts = now_str()
             db.execute(
@@ -272,7 +271,7 @@ def get_machine_status_payload():
 
     last_seen = float(row["last_seen"]) if row and row["last_seen"] else 0.0
     game_running = bool(row["game_running"]) if row else False
-    machine_name = row["machine_name"] if row else "X50 手台 #1"
+    machine_name = row["machine_name"] if row else "HANDEVICE"
     online = (time.time() - last_seen) <= MACHINE_ONLINE_TIMEOUT and last_seen > 0
 
     return {
@@ -290,28 +289,28 @@ def get_machine_status_payload():
     }
 
 
-X50_PAY_HTML = r"""<!DOCTYPE html>
+X50_GLASS_HTML = r"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>X50 Pay · 舞萌點數與投幣</title>
+  <title>NDHU MAIMAI · 舞萌點數與投幣</title>
   <style>
     :root {
-      --bg: #f4f6fa;
-      --surface: #ffffff;
-      --glass: rgba(255, 255, 255, 0.82);
-      --border: #e6eaf2;
+      --glass-surface: rgba(255, 255, 255, 0.54);
+      --glass-surface-strong: rgba(255, 255, 255, 0.68);
+      --glass-tile: rgba(255, 255, 255, 0.44);
+      --glass-tile-hover: rgba(255, 255, 255, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.78);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.25);
       --ink: #141824;
-      --muted: #6b7280;
-      --brand: #0ea5e9;
-      --brand-dark: #0284c7;
-      --accent: #ff2a7a;
-      --ok: #16a34a;
+      --muted: #4b5563;
+      --brand: #0284c7;
+      --ok: #15803d;
       --err: #dc2626;
       --radius-lg: 24px;
       --radius-md: 16px;
-      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      --shadow-glass: 0 10px 28px rgba(15, 23, 42, 0.08);
     }
 
     * {
@@ -323,22 +322,49 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     body {
-      background: var(--bg);
+      background: #eef3f9;
       color: var(--ink);
       min-height: 100vh;
       display: flex;
       justify-content: center;
+      overflow-x: hidden;
     }
 
     .shell {
       width: 100%;
       max-width: 430px;
       min-height: 100vh;
-      padding: 16px 16px 96px;
-      background: linear-gradient(180deg, #e0f2fe 0%, #f8fafc 220px, var(--bg) 100%);
+      position: relative;
+      padding: 16px 16px 98px;
+      background: #f4f7fb;
+      overflow: hidden;
     }
 
-    /* X50 Pay 頂部列 */
+    /* 二次元日系萌妹子背景層（可替換成你的圖片或 /static/bg_moe.jpg） */
+    .moe-bg {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.14) 0%,
+          rgba(255, 255, 255, 0.28) 45%,
+          rgba(244, 247, 251, 0.78) 82%,
+          rgba(244, 247, 251, 0.94) 100%
+        ),
+        url("https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=900&q=85");
+      background-size: cover;
+      background-position: center 18%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .content {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* X50 透明玻璃頂部列 */
     .topbar {
       display: flex;
       align-items: center;
@@ -350,19 +376,21 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      background: var(--glass-surface-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-highlight), var(--shadow-glass);
       padding: 7px 14px;
       border-radius: 999px;
       font-weight: 800;
-      font-size: 14px;
-      box-shadow: var(--shadow);
+      font-size: 13.5px;
     }
 
     .brand-badge {
-      background: var(--ink);
+      background: rgba(20, 24, 36, 0.88);
       color: #fff;
-      font-size: 11px;
+      font-size: 10.5px;
       padding: 2px 7px;
       border-radius: 999px;
       letter-spacing: 0.5px;
@@ -372,13 +400,16 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: var(--glass);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border);
+      background: var(--glass-surface-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-highlight), var(--shadow-glass);
       padding: 7px 12px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 700;
+      color: var(--ink);
       cursor: pointer;
     }
 
@@ -388,17 +419,18 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       border-radius: 50%;
       background: #9ca3af;
     }
-    .dot.on { background: var(--ok); }
-    .dot.off { background: var(--err); }
+    .dot.on { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    .dot.off { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.6); }
 
-    /* X50 Pay 主餘額卡片 */
-    .pay-card {
-      background: var(--glass);
-      backdrop-filter: blur(14px);
-      border: 1px solid #ffffff;
+    /* X50 透明玻璃卡片通用樣式 */
+    .glass-card {
+      background: var(--glass-surface);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-highlight), var(--shadow-glass);
       border-radius: var(--radius-lg);
       padding: 18px;
-      box-shadow: var(--shadow);
       margin-bottom: 14px;
     }
 
@@ -406,7 +438,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       font-size: 13px;
       color: var(--muted);
     }
@@ -414,24 +446,25 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     .user-name {
       font-weight: 800;
       color: var(--ink);
-      font-size: 15px;
+      font-size: 15.5px;
     }
 
     .link-btn {
-      background: none;
-      border: none;
-      color: var(--brand-dark);
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      color: var(--brand);
       font-weight: 700;
-      font-size: 12.5px;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
       cursor: pointer;
-      text-decoration: underline;
     }
 
     .balance-big {
       display: flex;
       align-items: baseline;
       gap: 8px;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
 
     .balance-num {
@@ -439,11 +472,12 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       font-weight: 900;
       letter-spacing: -0.5px;
       color: var(--ink);
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
     }
 
     .balance-unit {
-      font-size: 15px;
-      font-weight: 700;
+      font-size: 14.5px;
+      font-weight: 800;
       color: var(--muted);
     }
 
@@ -451,19 +485,10 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       font-size: 12.5px;
+      font-weight: 600;
       color: var(--muted);
       padding-top: 10px;
-      border-top: 1px solid #eef2f7;
-    }
-
-    /* 快捷投幣網格 */
-    .section-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 16px;
-      box-shadow: var(--shadow);
-      margin-bottom: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.65);
     }
 
     .section-title {
@@ -475,6 +500,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       align-items: center;
     }
 
+    /* 透明玻璃投幣格 */
     .coin-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -482,8 +508,11 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     .coin-btn {
-      border: 1px solid var(--border);
-      background: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.82);
+      background: var(--glass-tile);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.05);
       border-radius: var(--radius-md);
       padding: 14px 8px;
       display: flex;
@@ -491,12 +520,12 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       align-items: center;
       gap: 4px;
       cursor: pointer;
-      transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+      transition: transform 0.12s ease, background 0.12s ease;
     }
 
     .coin-btn:hover:not(:disabled) {
-      background: #f0f9ff;
-      border-color: var(--brand);
+      background: var(--glass-tile-hover);
+      transform: translateY(-1px);
     }
 
     .coin-btn:active:not(:disabled) {
@@ -504,7 +533,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     .coin-btn:disabled {
-      opacity: 0.45;
+      opacity: 0.42;
       cursor: not-allowed;
     }
 
@@ -519,7 +548,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       color: var(--muted);
     }
 
-    /* 表單與列表 */
+    /* 玻璃輸入框與按鈕 */
     .field {
       margin-bottom: 11px;
     }
@@ -530,25 +559,33 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       color: var(--muted);
       margin-bottom: 4px;
     }
-    .field input {
+    .field input, .glass-input {
       width: 100%;
       padding: 10px 12px;
       border-radius: 12px;
-      border: 1px solid #dbe2ec;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.62);
+      backdrop-filter: blur(10px);
       font-size: 14px;
-      background: #f9fbfd;
+      color: var(--ink);
+      outline: none;
+    }
+    .field input:focus, .glass-input:focus {
+      background: rgba(255, 255, 255, 0.85);
+      border-color: var(--brand);
     }
 
     .btn-primary {
       width: 100%;
-      padding: 11px;
-      border: none;
+      padding: 11px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
       border-radius: 12px;
-      background: var(--ink);
+      background: rgba(20, 24, 36, 0.88);
       color: #fff;
       font-weight: 700;
-      font-size: 14px;
+      font-size: 13.5px;
       cursor: pointer;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
     }
 
     .btn-row {
@@ -558,10 +595,11 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
 
     .btn-ghost {
       flex: 1;
-      padding: 10px;
+      padding: 10px 12px;
       border-radius: 12px;
-      border: 1px solid #dbe2ec;
-      background: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(10px);
       color: var(--ink);
       font-weight: 700;
       font-size: 13px;
@@ -573,7 +611,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       justify-content: space-between;
       align-items: center;
       padding: 10px 0;
-      border-bottom: 1px solid #f1f5f9;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.6);
       font-size: 13px;
     }
     .tx-row:last-child { border-bottom: none; }
@@ -581,7 +619,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     .page { display: none; }
     .page.active { display: block; }
 
-    /* 底部懸浮膠囊列 */
+    /* X50 透明玻璃懸浮底部列 */
     .dock-wrap {
       position: fixed;
       bottom: 14px;
@@ -593,16 +631,17 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     .dock {
-      background: rgba(255, 255, 255, 0.94);
-      backdrop-filter: blur(14px);
-      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.68);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
       border-radius: 999px;
       height: 56px;
-      padding: 0 12px;
+      padding: 0 10px;
       display: flex;
       align-items: center;
       justify-content: space-around;
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+      box-shadow: var(--glass-highlight), 0 12px 28px rgba(15, 23, 42, 0.14);
     }
 
     .dock-btn {
@@ -611,13 +650,13 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       font-size: 12.5px;
       font-weight: 700;
       color: var(--muted);
-      padding: 8px 12px;
+      padding: 8px 13px;
       border-radius: 999px;
       cursor: pointer;
     }
 
     .dock-btn.active {
-      background: var(--ink);
+      background: rgba(20, 24, 36, 0.88);
       color: #fff;
     }
 
@@ -626,7 +665,8 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
       top: 64px;
       left: 50%;
       transform: translateX(-50%);
-      background: var(--ink);
+      background: rgba(20, 24, 36, 0.88);
+      backdrop-filter: blur(10px);
       color: #fff;
       padding: 9px 16px;
       border-radius: 999px;
@@ -644,115 +684,119 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
 </head>
 <body>
   <div class="shell">
-    <div class="topbar">
-      <div class="brand-tag">
-        <span>X50 PAY</span>
-        <span class="brand-badge">MAIMAI</span>
-      </div>
-      <button class="sync-pill" onclick="refreshState()">
-        <span class="dot" id="machineDot"></span>
-        <span id="machineLabel">同步中...</span>
-      </button>
-    </div>
+    <div class="moe-bg"></div>
 
-    <!-- 首頁：餘額 + 快捷投幣 -->
-    <div id="page-home" class="page active">
-      <div class="pay-card">
-        <div class="user-row">
-          <div>
-            <span class="user-name" id="uName">未登入</span>
-            <span id="uId" style="margin-left:6px; font-size:11.5px;"></span>
+    <div class="content">
+      <div class="topbar">
+        <div class="brand-tag">
+          <span>NDHU PAY</span>
+          <span class="brand-badge">MAIMAI</span>
+        </div>
+        <button class="sync-pill" onclick="refreshState()">
+          <span class="dot" id="machineDot"></span>
+          <span id="machineLabel">同步中...</span>
+        </button>
+      </div>
+
+      <!-- 首頁 -->
+      <div id="page-home" class="page active">
+        <div class="glass-card">
+          <div class="user-row">
+            <div>
+              <span class="user-name" id="uName">未登入</span>
+              <span id="uId" style="margin-left:6px; font-size:11.5px;"></span>
+            </div>
+            <button class="link-btn" onclick="openPage('account')" id="authActionBtn">登入 / 註冊</button>
           </div>
-          <button class="link-btn" onclick="openPage('account')" id="authActionBtn">登入 / 註冊</button>
+          <div class="balance-big">
+            <span class="balance-num" id="uBalance">0</span>
+            <span class="balance-unit">PTS</span>
+          </div>
+          <div class="sub-info">
+            <span>可投：<strong id="canCredits">0</strong> 道（__COST__ PTS/道）</span>
+            <span>佇列：<strong id="qCount">0</strong> 道</span>
+          </div>
         </div>
-        <div class="balance-big">
-          <span class="balance-num" id="uBalance">0</span>
-          <span class="balance-unit">PTS</span>
+
+        <div class="glass-card">
+          <div class="section-title">
+            <span>快捷投幣</span>
+            <span style="font-size:12px; color:var(--muted);" id="lastSeenText">回報：--:--:--</span>
+          </div>
+          <div class="coin-grid" id="coinGrid">
+            <button class="coin-btn" onclick="sendCoin(1)">
+              <strong>+1 道</strong>
+              <span>-__C1__ PTS</span>
+            </button>
+            <button class="coin-btn" onclick="sendCoin(2)">
+              <strong>+2 道</strong>
+              <span>-__C2__ PTS</span>
+            </button>
+            <button class="coin-btn" onclick="sendCoin(3)">
+              <strong>+3 道</strong>
+              <span>-__C3__ PTS</span>
+            </button>
+          </div>
         </div>
-        <div class="sub-info">
-          <span>可投：<strong id="canCredits">0</strong> 道（__COST__ PTS/道）</span>
-          <span>佇列：<strong id="qCount">0</strong> 道</span>
+
+        <div class="glass-card">
+          <div class="section-title">
+            <span>序號儲值</span>
+            <span style="font-size:11.5px; color:var(--muted);">可用：X50PAY</span>
+          </div>
+          <div class="btn-row">
+            <input type="text" id="quickCode" class="glass-input" placeholder="輸入儲值序號" style="flex:1;" />
+            <button class="btn-primary" style="width:auto; white-space:nowrap;" onclick="redeemCode('quickCode')">兌換</button>
+          </div>
         </div>
       </div>
 
-      <div class="section-card">
-        <div class="section-title">
-          <span>快捷投幣</span>
-          <span style="font-size:12px; color:var(--muted);" id="lastSeenText">回報：--:--:--</span>
-        </div>
-        <div class="coin-grid" id="coinGrid">
-          <button class="coin-btn" onclick="sendCoin(1)">
-            <strong>+1 道</strong>
-            <span>-__C1__ PTS</span>
-          </button>
-          <button class="coin-btn" onclick="sendCoin(2)">
-            <strong>+2 道</strong>
-            <span>-__C2__ PTS</span>
-          </button>
-          <button class="coin-btn" onclick="sendCoin(3)">
-            <strong>+3 道</strong>
-            <span>-__C3__ PTS</span>
-          </button>
+      <!-- 明細 -->
+      <div id="page-logs" class="page">
+        <div class="glass-card">
+          <div class="section-title"><span>點數明細</span></div>
+          <div id="logsBox"><div style="color:var(--muted); font-size:13px;">請先登入</div></div>
         </div>
       </div>
 
-      <div class="section-card">
-        <div class="section-title">
-          <span>序號儲值</span>
-          <span style="font-size:11.5px; color:var(--muted);">可用：X50PAY</span>
-        </div>
-        <div class="btn-row">
-          <input type="text" id="quickCode" placeholder="輸入儲值序號" style="flex:1; padding:10px 12px; border-radius:12px; border:1px solid #dbe2ec; font-size:14px;" />
-          <button class="btn-primary" style="width:auto; padding:0 18px;" onclick="redeemCode('quickCode')">兌換</button>
+      <!-- 管理 -->
+      <div id="page-admin" class="page">
+        <div class="glass-card">
+          <div class="section-title"><span>幹部加點</span></div>
+          <div class="field">
+            <label>管理員密鑰</label>
+            <input type="password" id="admKey" placeholder="ADMIN_KEY" />
+          </div>
+          <div class="field">
+            <label>目標帳號</label>
+            <input type="text" id="admUser" placeholder="輸入社員帳號" />
+          </div>
+          <div class="field">
+            <label>調整點數（正數加點、負數扣點）</label>
+            <input type="number" id="admPts" value="50" />
+          </div>
+          <button class="btn-primary" onclick="adminGrant()">送出調整</button>
         </div>
       </div>
-    </div>
 
-    <!-- 紀錄分頁 -->
-    <div id="page-logs" class="page">
-      <div class="section-card">
-        <div class="section-title"><span>點數明細</span></div>
-        <div id="logsBox"><div style="color:var(--muted); font-size:13px;">請先登入</div></div>
-      </div>
-    </div>
-
-    <!-- 管理 / 儲值分頁 -->
-    <div id="page-admin" class="page">
-      <div class="section-card">
-        <div class="section-title"><span>幹部加點</span></div>
-        <div class="field">
-          <label>管理員密鑰</label>
-          <input type="password" id="admKey" placeholder="ADMIN_KEY" />
+      <!-- 帳號 -->
+      <div id="page-account" class="page">
+        <div class="glass-card">
+          <div class="section-title"><span>社員帳號</span></div>
+          <div class="field">
+            <label>帳號</label>
+            <input type="text" id="accUser" placeholder="輸入帳號" />
+          </div>
+          <div class="field">
+            <label>密碼</label>
+            <input type="password" id="accPass" placeholder="輸入密碼" />
+          </div>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
+            <button class="btn-ghost" onclick="authRequest('/api/register')">註冊</button>
+          </div>
+          <button class="btn-ghost" style="width:100%;" onclick="logoutRequest()">登出</button>
         </div>
-        <div class="field">
-          <label>目標帳號</label>
-          <input type="text" id="admUser" placeholder="輸入社員帳號" />
-        </div>
-        <div class="field">
-          <label>調整點數（正數加點、負數扣點）</label>
-          <input type="number" id="admPts" value="50" />
-        </div>
-        <button class="btn-primary" onclick="adminGrant()">送出調整</button>
-      </div>
-    </div>
-
-    <!-- 帳號分頁 -->
-    <div id="page-account" class="page">
-      <div class="section-card">
-        <div class="section-title"><span>社員帳號</span></div>
-        <div class="field">
-          <label>帳號</label>
-          <input type="text" id="accUser" placeholder="輸入帳號" />
-        </div>
-        <div class="field">
-          <label>密碼</label>
-          <input type="password" id="accPass" placeholder="輸入密碼" />
-        </div>
-        <div class="btn-row" style="margin-bottom:8px;">
-          <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
-          <button class="btn-ghost" onclick="authRequest('/api/register')">註冊</button>
-        </div>
-        <button class="btn-ghost" style="width:100%;" onclick="logoutRequest()">登出</button>
       </div>
     </div>
   </div>
@@ -935,7 +979,7 @@ X50_PAY_HTML = r"""<!DOCTYPE html>
 @app.route("/")
 def index():
     html = (
-        X50_PAY_HTML.replace("__COST__", str(COST_PER_CREDIT))
+        X50_GLASS_HTML.replace("__COST__", str(COST_PER_CREDIT))
         .replace("__C1__", str(COST_PER_CREDIT))
         .replace("__C2__", str(COST_PER_CREDIT * 2))
         .replace("__C3__", str(COST_PER_CREDIT * 3))
@@ -1020,7 +1064,6 @@ def api_login():
         except Exception:
             valid = False
 
-        # 若舊資料表曾存明文密碼，驗證通過後自動升級為雜湊
         if not valid and stored == password:
             valid = True
             db.execute(
@@ -1211,7 +1254,7 @@ def api_logs():
 @app.route("/api/heartbeat", methods=["GET", "POST"])
 def api_heartbeat():
     data = request.get_json(silent=True) or request.args or {}
-    machine_name = str(data.get("machine_name") or "X50 手台 #1").strip()
+    machine_name = str(data.get("machine_name") or "HANDEVICE").strip()
     raw_running = data.get("game_running", True)
     if isinstance(raw_running, str):
         game_running = 1 if raw_running.lower() in ("1", "true", "yes", "on") else 0
