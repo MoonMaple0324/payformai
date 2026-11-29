@@ -8,6 +8,7 @@ from functools import wraps
 
 from flask import (
     Flask,
+    Response,
     jsonify,
     make_response,
     render_template_string,
@@ -336,6 +337,13 @@ def get_machine_status_payload():
 NDHU_PAY_HTML = r"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#f8eff2" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NDHU Pay" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>NDHU Pay · MAIMAI</title>
@@ -846,6 +854,28 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   <div class="toast" id="toast"></div>
 
   <script>
+    let deferredInstallPrompt = null;
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const banner = document.getElementById("installBanner");
+      if (banner) banner.classList.add("show");
+    });
+
+    async function triggerInstall() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      const banner = document.getElementById("installBanner");
+      if (banner) banner.classList.remove("show");
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    
     const COST = __COST__;
 
     function toast(msg) {
@@ -1050,6 +1080,61 @@ def index():
         .replace("__C3__", str(COST_PER_CREDIT * 3))
     )
     return render_template_string(html)
+
+
+@app.route("/manifest.json")
+def pwa_manifest():
+    return jsonify({
+        "name": "NDHU Pay 舞萌點數投幣",
+        "short_name": "NDHU Pay",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#f8eff2",
+        "theme_color": "#f8eff2",
+        "icons": [
+            {
+                "src": "/icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable",
+            }
+        ],
+    })
+
+
+@app.route("/sw.js")
+def pwa_sw():
+    sw_code = """
+const CACHE_NAME = 'ndhu-x50-pwa-v1';
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  event.respondWith(fetch(req).catch(() => caches.match(req)));
+});
+"""
+    return Response(sw_code, mimetype="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.route("/icon.svg")
+def pwa_icon():
+    svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="120" fill="#ff5e99"/>
+  <text x="256" y="245" text-anchor="middle" fill="#ffffff" font-size="84" font-weight="900" font-family="sans-serif">NDHU</text>
+  <text x="256" y="325" text-anchor="middle" fill="#ffffff" font-size="56" font-weight="800" font-family="sans-serif">PAY</text>
+</svg>"""
+    return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.route("/health")
