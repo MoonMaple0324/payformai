@@ -2,6 +2,7 @@ import os
 import secrets
 import sqlite3
 import time
+import traceback
 from datetime import datetime
 from functools import wraps
 
@@ -17,41 +18,56 @@ from werkzeug.security import check_password_hash, generate_password_hash
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 USE_PG = bool(DATABASE_URL)
 
+psycopg2 = None
+psycopg2_extras = None
+PG_IMPORT_ERROR = ""
+
 if USE_PG:
     try:
         import psycopg2
-        import psycopg2.extras
-    except ImportError:
-        raise RuntimeError("偵測到 DATABASE_URL，但尚未安裝 psycopg2-binary，請加入 requirements.txt")
+        import psycopg2.extras as psycopg2_extras
+    except Exception as e:
+        PG_IMPORT_ERROR = str(e)
+        USE_PG = False
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "NDHU_MAIMAI")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "NDHU_SECRET")
 
-DB_PATH = os.environ.get("DB_PATH", "NDHU_maimai.db")
-ADMIN_KEY = os.environ.get("ADMIN_KEY", "1919810")
+DB_PATH = os.environ.get("DB_PATH", "NDHU_MAI.db")
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "MAI_ADMIN")
 COST_PER_CREDIT = int(os.environ.get("COST_PER_CREDIT", "10"))
 MACHINE_ONLINE_TIMEOUT = int(os.environ.get("MACHINE_ONLINE_TIMEOUT", "90"))
 
 DEFAULT_CODES = {
-    "NDHU": 10,
-    "IMNEWBIE": 20,
+    "IAMNEWBIE": 30,
 }
+
+LAST_DB_ERROR = ""
 
 
 class DBConnection:
-    """統一封裝 SQLite 與 PostgreSQL 查詢語法（自動將 ? 轉為 %s）"""
-
     def __init__(self):
-        if USE_PG:
+        global LAST_DB_ERROR
+        if USE_PG and psycopg2 is not None:
             pg_url = DATABASE_URL
             if pg_url.startswith("postgres://"):
                 pg_url = pg_url.replace("postgres://", "postgresql://", 1)
-            self.conn = psycopg2.connect(pg_url, cursor_factory=psycopg2.extras.RealDictCursor)
-            self.is_pg = True
-        else:
-            self.conn = sqlite3.connect(DB_PATH)
-            self.conn.row_factory = sqlite3.Row
-            self.is_pg = False
+            try:
+                self.conn = psycopg2.connect(
+                    pg_url,
+                    cursor_factory=psycopg2_extras.RealDictCursor,
+                    connect_timeout=8,
+                )
+                self.is_pg = True
+                LAST_DB_ERROR = ""
+                return
+            except Exception as e:
+                LAST_DB_ERROR = f"PG連線失敗: {e}"
+                print("[DB Error]", LAST_DB_ERROR)
+
+        self.conn = sqlite3.connect(DB_PATH)
+        self.conn.row_factory = sqlite3.Row
+        self.is_pg = False
 
     def _sql(self, query: str) -> str:
         return query.replace("?", "%s") if self.is_pg else query
@@ -73,6 +89,17 @@ class DBConnection:
 
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def safe_alter(db: DBConnection, sql: str):
+    try:
+        db.execute(sql)
+        db.commit()
+    except Exception:
+        try:
+            db.conn.rollback()
+        except Exception:
+            pass
 
 
 def init_db():
@@ -133,6 +160,12 @@ def init_db():
                     last_seen DOUBLE PRECISION NOT NULL DEFAULT 0
                 )
             """)
+            db.commit()
+            # 相容舊版資料表自動補欄位
+            safe_alter(db, "ALTER TABLE users ADD COLUMN IF NOT EXISTS balance INTEGER NOT NULL DEFAULT 50")
+            safe_alter(db, "ALTER TABLE users ADD COLUMN IF NOT EXISTS bonus INTEGER NOT NULL DEFAULT 0")
+            safe_alter(db, "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin INTEGER NOT NULL DEFAULT 0")
+            safe_alter(db, "ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''")
         else:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS users (
@@ -188,11 +221,14 @@ def init_db():
                     last_seen REAL NOT NULL DEFAULT 0
                 )
             """)
+            db.commit()
+            safe_alter(db, "ALTER TABLE users ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0")
+            safe_alter(db, "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
 
         db.execute(
             """
             INSERT INTO machine_heartbeat (id, machine_name, game_running, last_seen)
-            VALUES (1, 'HANDEVICE', 0, 0)
+            VALUES (1, 'NDHU 手台 #1', 0, 0)
             ON CONFLICT (id) DO NOTHING
             """
         )
@@ -221,8 +257,16 @@ def init_db():
             )
 
         db.commit()
+    except Exception:
+        traceback.print_exc()
     finally:
         db.close()
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(err):
+    traceback.print_exc()
+    return jsonify({"ok": False, "error": f"伺服器內部錯誤: {err}"}), 500
 
 
 def get_current_user():
@@ -271,7 +315,7 @@ def get_machine_status_payload():
 
     last_seen = float(row["last_seen"]) if row and row["last_seen"] else 0.0
     game_running = bool(row["game_running"]) if row else False
-    machine_name = row["machine_name"] if row else "HANDEVICE"
+    machine_name = row["machine_name"] if row else "NDHU 手台 #1"
     online = (time.time() - last_seen) <= MACHINE_ONLINE_TIMEOUT and last_seen > 0
 
     return {
@@ -289,28 +333,28 @@ def get_machine_status_payload():
     }
 
 
-X50_GLASS_HTML = r"""<!DOCTYPE html>
+NDHU_PAY_HTML = r"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>NDHU MAIMAI · 舞萌點數與投幣</title>
+  <title>NDHU Pay · MAIMAI</title>
   <style>
     :root {
-      --glass-surface: rgba(255, 255, 255, 0.54);
-      --glass-surface-strong: rgba(255, 255, 255, 0.68);
-      --glass-tile: rgba(255, 255, 255, 0.44);
-      --glass-tile-hover: rgba(255, 255, 255, 0.72);
-      --glass-border: rgba(255, 255, 255, 0.78);
+      --glass-surface: rgba(255, 255, 255, 0.56);
+      --glass-surface-strong: rgba(255, 255, 255, 0.72);
+      --glass-tile: rgba(255, 255, 255, 0.48);
+      --glass-tile-hover: rgba(255, 255, 255, 0.76);
+      --glass-border: rgba(255, 255, 255, 0.8);
       --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.25);
       --ink: #141824;
-      --muted: #4b5563;
+      --muted: #374151;
       --brand: #0284c7;
       --ok: #15803d;
       --err: #dc2626;
       --radius-lg: 24px;
       --radius-md: 16px;
-      --shadow-glass: 0 10px 28px rgba(15, 23, 42, 0.08);
+      --shadow-glass: 0 10px 28px rgba(15, 23, 42, 0.12);
     }
 
     * {
@@ -322,7 +366,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     body {
-      background: #eef3f9;
+      background: #f3e8ee;
       color: var(--ink);
       min-height: 100vh;
       display: flex;
@@ -336,23 +380,22 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       min-height: 100vh;
       position: relative;
       padding: 16px 16px 98px;
-      background: #f4f7fb;
+      background: #f8eff2;
       overflow: hidden;
     }
 
-    /* 二次元日系萌妹子背景層（可替換成你的圖片或 /static/bg_moe.jpg） */
+    /* 二次元日系萌妹子背景層（可替換為你的圖片或 /static/bg_moe.jpg） */
     .moe-bg {
       position: absolute;
       inset: 0;
       background-image:
         linear-gradient(
           180deg,
-          rgba(255, 255, 255, 0.14) 0%,
-          rgba(255, 255, 255, 0.28) 45%,
-          rgba(244, 247, 251, 0.78) 82%,
-          rgba(244, 247, 251, 0.94) 100%
+          rgba(255, 255, 255, 0.12) 0%,
+          rgba(255, 255, 255, 0.22) 55%,
+          rgba(255, 245, 248, 0.72) 100%
         ),
-        url("https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=900&q=85");
+        url("https://pbs.twimg.com/media/HSYZd-Xb0AAgL8q?format=webp&name=large");
       background-size: cover;
       background-position: center 18%;
       z-index: 0;
@@ -364,7 +407,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       z-index: 1;
     }
 
-    /* X50 透明玻璃頂部列 */
     .topbar {
       display: flex;
       align-items: center;
@@ -422,7 +464,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     .dot.on { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
     .dot.off { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.6); }
 
-    /* X50 透明玻璃卡片通用樣式 */
     .glass-card {
       background: var(--glass-surface);
       backdrop-filter: blur(18px) saturate(135%);
@@ -450,8 +491,8 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     .link-btn {
-      background: rgba(255, 255, 255, 0.55);
-      border: 1px solid rgba(255, 255, 255, 0.8);
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.85);
       color: var(--brand);
       font-weight: 700;
       font-size: 12px;
@@ -472,7 +513,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       font-weight: 900;
       letter-spacing: -0.5px;
       color: var(--ink);
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
     }
 
     .balance-unit {
@@ -500,7 +540,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       align-items: center;
     }
 
-    /* 透明玻璃投幣格 */
     .coin-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -508,11 +547,11 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     .coin-btn {
-      border: 1px solid rgba(255, 255, 255, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.85);
       background: var(--glass-tile);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.05);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.06);
       border-radius: var(--radius-md);
       padding: 14px 8px;
       display: flex;
@@ -533,7 +572,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     .coin-btn:disabled {
-      opacity: 0.42;
+      opacity: 0.45;
       cursor: not-allowed;
     }
 
@@ -548,7 +587,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       color: var(--muted);
     }
 
-    /* 玻璃輸入框與按鈕 */
     .field {
       margin-bottom: 11px;
     }
@@ -564,14 +602,13 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       padding: 10px 12px;
       border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.85);
-      background: rgba(255, 255, 255, 0.62);
-      backdrop-filter: blur(10px);
+      background: rgba(255, 255, 255, 0.72);
       font-size: 14px;
       color: var(--ink);
       outline: none;
     }
     .field input:focus, .glass-input:focus {
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.92);
       border-color: var(--brand);
     }
 
@@ -580,12 +617,11 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       padding: 11px 16px;
       border: 1px solid rgba(255, 255, 255, 0.45);
       border-radius: 12px;
-      background: rgba(20, 24, 36, 0.88);
+      background: rgba(20, 24, 36, 0.9);
       color: #fff;
       font-weight: 700;
       font-size: 13.5px;
       cursor: pointer;
-      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
     }
 
     .btn-row {
@@ -598,8 +634,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       padding: 10px 12px;
       border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.85);
-      background: rgba(255, 255, 255, 0.55);
-      backdrop-filter: blur(10px);
+      background: rgba(255, 255, 255, 0.65);
       color: var(--ink);
       font-weight: 700;
       font-size: 13px;
@@ -619,7 +654,6 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     .page { display: none; }
     .page.active { display: block; }
 
-    /* X50 透明玻璃懸浮底部列 */
     .dock-wrap {
       position: fixed;
       bottom: 14px;
@@ -631,17 +665,17 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     .dock {
-      background: rgba(255, 255, 255, 0.68);
+      background: rgba(255, 255, 255, 0.78);
       backdrop-filter: blur(18px) saturate(140%);
       -webkit-backdrop-filter: blur(18px) saturate(140%);
-      border: 1px solid rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.9);
       border-radius: 999px;
       height: 56px;
       padding: 0 10px;
       display: flex;
       align-items: center;
       justify-content: space-around;
-      box-shadow: var(--glass-highlight), 0 12px 28px rgba(15, 23, 42, 0.14);
+      box-shadow: var(--glass-highlight), 0 12px 28px rgba(15, 23, 42, 0.16);
     }
 
     .dock-btn {
@@ -656,7 +690,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     .dock-btn.active {
-      background: rgba(20, 24, 36, 0.88);
+      background: rgba(20, 24, 36, 0.9);
       color: #fff;
     }
 
@@ -665,10 +699,9 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       top: 64px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(20, 24, 36, 0.88);
-      backdrop-filter: blur(10px);
+      background: rgba(20, 24, 36, 0.92);
       color: #fff;
-      padding: 9px 16px;
+      padding: 10px 18px;
       border-radius: 999px;
       font-size: 12.5px;
       font-weight: 700;
@@ -742,7 +775,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
         <div class="glass-card">
           <div class="section-title">
             <span>序號儲值</span>
-            <span style="font-size:11.5px; color:var(--muted);">可用：X50PAY</span>
+            <span style="font-size:11.5px; color:var(--muted);">可用：BODY PAY(x)</span>
           </div>
           <div class="btn-row">
             <input type="text" id="quickCode" class="glass-input" placeholder="輸入儲值序號" style="flex:1;" />
@@ -819,7 +852,22 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
-      setTimeout(() => el.classList.remove("show"), 2300);
+      setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    async function safeJsonFetch(url, options = {}) {
+      const res = await fetch(url, { cache: "no-store", ...options });
+      const text = await res.text();
+      let data = {};
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        throw new Error(`HTTP ${res.status} 非JSON回應`);
+      }
+      if (!res.ok && !data.error) {
+        data.error = `HTTP ${res.status}`;
+      }
+      return { res, data };
     }
 
     function openPage(name) {
@@ -833,8 +881,8 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
 
     async function refreshState() {
       try {
-        const sRes = await fetch("/api/machine/status");
-        const s = await sRes.json();
+        const { res, data: s } = await safeJsonFetch("/api/machine/status");
+        if (!res.ok) throw new Error(s.error || "狀態錯誤");
         const online = Boolean(s.online);
         document.getElementById("machineDot").className = "dot " + (online ? "on" : "off");
         document.getElementById("machineLabel").textContent = online
@@ -845,11 +893,13 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
         document.querySelectorAll("#coinGrid .coin-btn").forEach(btn => {
           btn.disabled = !online;
         });
-      } catch (e) {}
+      } catch (e) {
+        document.getElementById("machineDot").className = "dot off";
+        document.getElementById("machineLabel").textContent = "機台離線";
+      }
 
       try {
-        const mRes = await fetch("/api/me");
-        const m = await mRes.json();
+        const { data: m } = await safeJsonFetch("/api/me");
         if (m.ok && m.user) {
           const bal = Number(m.user.balance || 0);
           document.getElementById("uName").textContent = m.user.username;
@@ -868,36 +918,42 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
     }
 
     async function sendCoin(credits) {
-      const res = await fetch("/api/insert_coin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credits })
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        toast(`已投 ${credits} 道（-${data.cost} PTS）`);
-        refreshState();
-      } else {
-        toast(data.error || "投幣失敗");
+      try {
+        const { res, data } = await safeJsonFetch("/api/insert_coin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ credits })
+        });
+        if (res.ok && data.ok) {
+          toast(`已投 ${credits} 道（-${data.cost} PTS）`);
+          refreshState();
+        } else {
+          toast(data.error || "投幣失敗");
+        }
+      } catch (e) {
+        toast(e.message || "連線錯誤");
       }
     }
 
     async function authRequest(url) {
       const username = document.getElementById("accUser").value.trim();
       const password = document.getElementById("accPass").value;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password })
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        toast(data.message || "成功");
-        document.getElementById("accPass").value = "";
-        openPage("home");
-        refreshState();
-      } else {
-        toast(data.error || "失敗");
+      try {
+        const { res, data } = await safeJsonFetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        if (res.ok && data.ok) {
+          toast(data.message || "成功");
+          document.getElementById("accPass").value = "";
+          openPage("home");
+          refreshState();
+        } else {
+          toast(data.error || "操作失敗");
+        }
+      } catch (e) {
+        toast(e.message || "伺服器無回應");
       }
     }
 
@@ -910,18 +966,21 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
 
     async function redeemCode(inputId) {
       const code = document.getElementById(inputId).value.trim().toUpperCase();
-      const res = await fetch("/api/redeem", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code })
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        toast(`兌換成功 +${data.points} PTS`);
-        document.getElementById(inputId).value = "";
-        refreshState();
-      } else {
-        toast(data.error || "兌換失敗");
+      try {
+        const { res, data } = await safeJsonFetch("/api/redeem", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code })
+        });
+        if (res.ok && data.ok) {
+          toast(`兌換成功 +${data.points} PTS`);
+          document.getElementById(inputId).value = "";
+          refreshState();
+        } else {
+          toast(data.error || "兌換失敗");
+        }
+      } catch (e) {
+        toast(e.message || "兌換失敗");
       }
     }
 
@@ -929,43 +988,49 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
       const admin_key = document.getElementById("admKey").value.trim();
       const username = document.getElementById("admUser").value.trim();
       const points = parseInt(document.getElementById("admPts").value, 10);
-      const res = await fetch("/api/admin/grant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_key, username, points })
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        toast("已更新點數");
-        refreshState();
-      } else {
-        toast(data.error || "調整失敗");
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/grant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ admin_key, username, points })
+        });
+        if (res.ok && data.ok) {
+          toast("已更新點數");
+          refreshState();
+        } else {
+          toast(data.error || "調整失敗");
+        }
+      } catch (e) {
+        toast(e.message || "送出失敗");
       }
     }
 
     async function loadLogs() {
       const box = document.getElementById("logsBox");
-      const res = await fetch("/api/logs");
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "請先登入"}</div>`;
-        return;
-      }
-      if (!data.logs.length) {
-        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">尚無紀錄</div>`;
-        return;
-      }
-      box.innerHTML = data.logs.map(r => `
-        <div class="tx-row">
-          <div>
-            <div style="font-weight:700;">${r.action} · ${r.detail}</div>
-            <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+      try {
+        const { res, data } = await safeJsonFetch("/api/logs");
+        if (!res.ok || !data.ok) {
+          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "請先登入"}</div>`;
+          return;
+        }
+        if (!data.logs.length) {
+          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">尚無紀錄</div>`;
+          return;
+        }
+        box.innerHTML = data.logs.map(r => `
+          <div class="tx-row">
+            <div>
+              <div style="font-weight:700;">${r.action} · ${r.detail}</div>
+              <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+            </div>
+            <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
+              ${r.amount >= 0 ? "+" : ""}${r.amount}
+            </div>
           </div>
-          <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
-            ${r.amount >= 0 ? "+" : ""}${r.amount}
-          </div>
-        </div>
-      `).join("");
+        `).join("");
+      } catch (e) {
+        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
+      }
     }
 
     refreshState();
@@ -979,7 +1044,7 @@ X50_GLASS_HTML = r"""<!DOCTYPE html>
 @app.route("/")
 def index():
     html = (
-        X50_GLASS_HTML.replace("__COST__", str(COST_PER_CREDIT))
+        NDHU_PAY_HTML.replace("__COST__", str(COST_PER_CREDIT))
         .replace("__C1__", str(COST_PER_CREDIT))
         .replace("__C2__", str(COST_PER_CREDIT * 2))
         .replace("__C3__", str(COST_PER_CREDIT * 3))
@@ -990,7 +1055,12 @@ def index():
 @app.route("/health")
 @app.route("/api/health")
 def health():
-    return jsonify({"ok": True, "db": "postgres" if USE_PG else "sqlite"})
+    return jsonify({
+        "ok": True,
+        "db": "postgres" if USE_PG else "sqlite",
+        "pg_import_error": PG_IMPORT_ERROR,
+        "last_db_error": LAST_DB_ERROR,
+    })
 
 
 @app.route("/api/register", methods=["POST"])
@@ -1057,7 +1127,8 @@ def api_login():
         if not user:
             return jsonify({"ok": False, "error": "帳號或密碼錯誤"}), 401
 
-        stored = user["password_hash"] or ""
+        stored = user.get("password_hash") if isinstance(user, dict) else user["password_hash"]
+        stored = stored or ""
         valid = False
         try:
             valid = check_password_hash(stored, password)
@@ -1115,9 +1186,9 @@ def api_me():
         "user": {
             "id": user["id"],
             "username": user["username"],
-            "balance": int(user["balance"]),
-            "bonus": int(user["bonus"]),
-            "is_admin": bool(user["is_admin"]),
+            "balance": int(user.get("balance", 0)),
+            "bonus": int(user.get("bonus", 0)),
+            "is_admin": bool(user.get("is_admin", 0)),
         },
     })
 
@@ -1248,13 +1319,11 @@ def api_logs():
         db.close()
 
 
-# ---- 橋接程式端點（全部支援 GET 與 POST，避免 405）----
-
 @app.route("/api/machine/heartbeat", methods=["GET", "POST"])
 @app.route("/api/heartbeat", methods=["GET", "POST"])
 def api_heartbeat():
     data = request.get_json(silent=True) or request.args or {}
-    machine_name = str(data.get("machine_name") or "HANDEVICE").strip()
+    machine_name = str(data.get("machine_name") or "NDHU 手台 #1").strip()
     raw_running = data.get("game_running", True)
     if isinstance(raw_running, str):
         game_running = 1 if raw_running.lower() in ("1", "true", "yes", "on") else 0
