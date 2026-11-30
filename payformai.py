@@ -1037,26 +1037,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    async function authRequest(url) {
-      const accUserInput = document.getElementById("accUser");
-      const accPassInput = document.getElementById("accPass");
-
-    if (accUserInput && accPassInput) {
-      accUserInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.keyCode === 13) {
-          e.preventDefault();
-          accPassInput.focus();
-        }
-      });
-
-      accPassInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.keyCode === 13) {
-          e.preventDefault();
-          accPassInput.blur();
-          authRequest("/api/login");
-        }
-      });
-    }
+    async function authRequest(url) {
       try {
         const { res, data } = await safeJsonFetch(url, {
           method: "POST",
