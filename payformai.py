@@ -877,11 +877,11 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           <div class="section-title"><span>社員帳號</span></div>
           <div class="field">
             <label>帳號</label>
-            <input type="text" id="accUser" placeholder="輸入帳號" />
+            <input type="text" id="accUser" placeholder="輸入帳號" enterkeyhint="next" autocomplete="username" />
           </div>
           <div class="field">
             <label>密碼</label>
-            <input type="password" id="accPass" placeholder="輸入密碼" />
+            <input type="password" id="accPass" placeholder="輸入密碼" enterkeyhint="go" autocomplete="current-password" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
@@ -1038,8 +1038,25 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     async function authRequest(url) {
-      const username = document.getElementById("accUser").value.trim();
-      const password = document.getElementById("accPass").value;
+      const accUserInput = document.getElementById("accUser");
+      const accPassInput = document.getElementById("accPass");
+
+    if (accUserInput && accPassInput) {
+      accUserInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.keyCode === 13) {
+          e.preventDefault();
+          accPassInput.focus();
+        }
+      });
+
+      accPassInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.keyCode === 13) {
+          e.preventDefault();
+          accPassInput.blur();
+          authRequest("/api/login");
+        }
+      });
+    }
       try {
         const { res, data } = await safeJsonFetch(url, {
           method: "POST",
