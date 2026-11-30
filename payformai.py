@@ -840,32 +840,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- 社員帳號名冊（每組 10 人） -->
-        <div class="glass_card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h3 style="margin:0;">社員帳號名冊</h3>
-            <span id="rosterSummary" style="font-size:12px;opacity:.75;">共 0 人</span>
-          </div>
-          <div id="adminRosterList"></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;">
-            <button type="button" class="btn secondary" id="rosterPrevBtn" onclick="changeRosterPage(-1)">上一組</button>
-            <span id="rosterPageInfo" style="font-size:13px;font-weight:600;">第 1 / 1 頁</span>
-            <button type="button" class="btn secondary" id="rosterNextBtn" onclick="changeRosterPage(1)">下一組</button>
-          </div>
-        </div>
-
-        <!-- 全站點數明細（可視 10 筆、可上下滑動、按日期分類） -->
-          <div class="glass_card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h3 style="margin:0;">全站點數明細</h3>
-            <span style="font-size:12px;opacity:.75;">單屏 10 筆・可上下滑動</span>
-          </div>
-          <div
-            id="adminAllTxScroll"
-            style="max-height:540px;overflow-y:auto;padding-right:4px;-webkit-overflow-scrolling:touch;"
-          ></div>
-        </div>
-
         <div class="glass-card">
           <div class="section-title"><span>查詢社員點數與明細</span></div>
           <div class="btn-row" style="margin-bottom:10px;">
@@ -893,7 +867,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <span>近期全站點數明細</span>
             <button class="link-btn" onclick="loadAdminLogs()">重新整理</button>
           </div>
-          <div id="adminLogsBox"><div style="color:var(--muted); font-size:13px;">載入中...</div></div>
+          <div id="adminLogsBox" style="max-height:560px;overflow-y:auto;padding-right:4px;-webkit-overflow-scrolling:touch; "><div style="color:var(--muted); font-size:13px;">載入中...</div></div>
         </div>
       </div>
 
@@ -1189,140 +1163,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
       }
     }
-
-    let adminRosterUsers = [];
-    let adminRosterPage = 1;
-    const ROSTER_PAGE_SIZE = 10;
-
-    async function loadAdminOverview() {
-      try {
-        const { res, data } = await safeJsonFetch("/api/admin/overview");
-        if (!res.ok || !data.ok) return;
-
-        adminRosterUsers = data.users || [];
-        adminRosterPage = 1;
-        renderAdminRoster();
-        renderAdminGroupedTx(data.transactions || []);
-      } catch (e) {
-        toast(e.message || "載入管理總覽失敗");
-      }
-    }
-
-    function changeRosterPage(delta) {
-      const totalPages = Math.max(1, Math.ceil(adminRosterUsers.length / ROSTER_PAGE_SIZE));
-      adminRosterPage = Math.min(totalPages, Math.max(1, adminRosterPage + delta));
-      renderAdminRoster();
-    }
-
-    function renderAdminRoster() {
-      const listEl = document.getElementById("adminRosterList");
-      const summaryEl = document.getElementById("rosterSummary");
-      const pageInfoEl = document.getElementById("rosterPageInfo");
-      const prevBtn = document.getElementById("rosterPrevBtn");
-      const nextBtn = document.getElementById("rosterNextBtn");
-      if (!listEl) return;
-
-      const total = adminRosterUsers.length;
-      const totalPages = Math.max(1, Math.ceil(total / ROSTER_PAGE_SIZE));
-      if (adminRosterPage > totalPages) adminRosterPage = totalPages;
-
-      const startIdx = (adminRosterPage - 1) * ROSTER_PAGE_SIZE;
-      const slice = adminRosterUsers.slice(startIdx, startIdx + ROSTER_PAGE_SIZE);
-
-      if (summaryEl) {
-        const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
-        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
-      }
-      if (pageInfoEl) pageInfoEl.textContent = `第 ${adminRosterPage} / ${totalPages} 組`;
-      if (prevBtn) prevBtn.disabled = adminRosterPage <= 1;
-      if (nextBtn) nextBtn.disabled = adminRosterPage >= totalPages;
-
-      if (slice.length === 0) {
-        listEl.innerHTML = `<div style="opacity:.65;text-align:center;padding:14px;font-size:13px;">尚無社員資料</div>`;
-        return;
-      }
-
-      listEl.innerHTML = slice.map((u, idx) => {
-        const rank = startIdx + idx + 1;
-        const adminBadge = u.is_admin
-          ? `<span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#111;color:#fff;margin-left:6px;">管理員</span>`
-          : "";
-        return `
-          <div
-            onclick="quickSelectUser('${String(u.username).replace(/'/g, "\\'")}')"
-            style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.08);cursor:pointer;"
-          >
-            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-              <span style="font-size:12px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(17,17,17,.08);color:#111;">#${rank}</span>
-              <strong style="font-size:14px;color:#111;">${u.username}</strong>
-              ${adminBadge}
-            </div>
-            <div style="font-size:14px;font-weight:800;color:#111;white-space:nowrap;">${u.balance} PTS</div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function quickSelectUser(username) {
-      const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
-      if (lookupInput) {
-        lookupInput.value = username;
-        lookupInput.focus();
-        toast(`已帶入帳號：${username}`);
-      }
-    }
-
-    function renderAdminGroupedTx(txList) {
-      const box = document.getElementById("adminAllTxScroll");
-      if (!box) return;
-
-      if (!txList.length) {
-        box.innerHTML = `<div style="opacity:.65;text-align:center;padding:16px;font-size:13px;">尚無點數明細</div>`;
-        return;
-      }
-
-      const groups = [];
-      const map = new Map();
-
-      for (const tx of txList) {
-        const rawTime = String(tx.created_at || "");
-        const dateKey = rawTime.slice(0, 10) || "未知日期";
-        const timeOnly = rawTime.length > 11 ? rawTime.slice(11, 19) : rawTime;
-
-        if (!map.has(dateKey)) {
-          const g = { date: dateKey, items: [] };
-          map.set(dateKey, g);
-          groups.push(g);
-        }
-        map.get(dateKey).items.push({ ...tx, timeOnly });
-      }
-
-      box.innerHTML = groups.map((g) => {
-        const rowsHtml = g.items.map((item) => {
-          const sign = item.amount > 0 ? `+${item.amount}` : `${item.amount}`;
-          const color = item.amount >= 0 ? "#15803d" : "#dc2626";
-          return `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;margin-bottom:6px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.07);">
-              <div style="min-width:0;">
-                <div style="font-size:13px;font-weight:700;color:#111;">${item.username}・${item.action}</div>
-                <div style="font-size:11px;opacity:.7;margin-top:2px;">${item.detail || "點數異動"}・${item.timeOnly}</div>
-              </div>
-              <div style="font-size:13px;font-weight:800;color:${color};white-space:nowrap;">${sign} PTS</div>
-            </div>
-          `;
-        }).join("");
-
-        return `
-          <div style="margin-bottom:12px;">
-            <div style="position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:6px 12px;margin-bottom:6px;border-radius:999px;background:#111;color:#fff;font-size:12px;font-weight:700;">
-              <span>${g.date}</span>
-              <span>${g.items.length} 筆</span>
-            </div>
-            ${rowsHtml}
-          </div>
-        `;
-      }).join("");
-    }
     
     async function loadAdminLogs() {
       const box = document.getElementById("adminLogsBox");
@@ -1337,17 +1177,46 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           box.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
           return;
         }
-        box.innerHTML = data.logs.map(r => `
-          <div class="tx-row">
-            <div>
-              <div style="font-weight:700;">[${r.username || ("#" + r.user_id)}] ${r.action} · ${r.detail}</div>
-              <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+    
+        const groups = [];
+        const groupMap = new Map();
+    
+        for (const r of data.logs) {
+          const rawTime = String(r.created_at || "").trim();
+          const dateMatch = rawTime.match(/\d{4}[-/]\d{2}[-/]\d{2}/);
+          const dateKey = dateMatch ? dateMatch[0].replace(/\//g, "-") : (rawTime.slice(0, 10) || "未知日期");
+    
+          if (!groupMap.has(dateKey)) {
+            const g = { date: dateKey, items: [] };
+            groupMap.set(dateKey, g);
+            groups.push(g);
+          }
+          groupMap.get(dateKey).items.push(r);
+        }
+    
+        box.innerHTML = groups.map(g => {
+          const rowsHtml = g.items.map(r => `
+            <div class="tx-row">
+              <div>
+                <div style="font-weight:700;">[${r.username || ("#" + r.user_id)}] ${r.action} · ${r.detail}</div>
+                <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+              </div>
+              <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
+                ${r.amount >= 0 ? "+" : ""}${r.amount}
+              </div>
             </div>
-            <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
-              ${r.amount >= 0 ? "+" : ""}${r.amount}
+          `).join("");
+    
+          return `
+            <div style="margin-bottom:10px;">
+              <div style="position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; border-radius:999px; background:#111; color:#fff; font-size:12px; font-weight:700;">
+                <span>${g.date}</span>
+                <span>${g.items.length} 筆</span>
+              </div>
+              ${rowsHtml}
             </div>
-          </div>
-        `).join("");
+          `;
+        }).join("");
       } catch (e) {
         box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
       }
@@ -1787,54 +1656,6 @@ def api_admin_control():
             db.commit()
             return jsonify({"ok": True, "message": "已清空待投佇列"})
         return jsonify({"ok": False, "error": "未知的操作指令"}), 400
-    finally:
-        db.close()
-
-
-@app.route("/api/admin/overview", methods=["GET"])
-def api_admin_overview():
-    user = get_current_user()
-    if not user or not bool(user.get("is_admin", 0)):
-        return jsonify({"ok": False, "error": "無管理員權限"}), 403
-
-    db = DBConnection()
-    try:
-
-        u_rows = db.execute(
-            "SELECT id, username, balance, is_admin FROM users ORDER BY id ASC"
-        ).fetchall()
-        users = [
-            {
-                "id": int(r["id"]),
-                "username": r["username"],
-                "balance": int(r["balance"] or 0),
-                "is_admin": bool(r.get("is_admin", 0)) if isinstance(r, dict) else bool(r["is_admin"]),
-            }
-            for r in u_rows
-        ]
-        
-        t_rows = db.execute(
-            """
-            SELECT t.id, u.username, t.action, t.amount, t.detail, t.created_at
-            FROM transactions t
-            LEFT JOIN users u ON t.user_id = u.id
-            ORDER BY t.id DESC
-            LIMIT 100
-            """
-        ).fetchall()
-        txs = [
-            {
-                "id": int(r["id"]),
-                "username": r["username"] or "未知帳號",
-                "action": r["action"] or "",
-                "amount": int(r["amount"] or 0),
-                "detail": r["detail"] or "",
-                "created_at": r["created_at"] or "",
-            }
-            for r in t_rows
-        ]
-
-        return jsonify({"ok": True, "users": users, "transactions": txs})
     finally:
         db.close()
         
