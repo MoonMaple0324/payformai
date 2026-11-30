@@ -1394,12 +1394,12 @@ def api_login():
     db = DBConnection()
     try:
         cur = db.execute("SELECT * FROM users WHERE username = ?", (username,))
-        user = cur.fetchone()
-        if not user:
+        raw_user = cur.fetchone()
+        if not raw_user:
             return jsonify({"ok": False, "error": "帳號或密碼錯誤"}), 401
 
-        stored = user.get("password_hash") if isinstance(user, dict) else user["password_hash"]
-        stored = stored or ""
+        user = dict(raw_user) if not isinstance(raw_user, dict) else raw_user
+        stored = user.get("password_hash") or ""
         valid = False
         try:
             valid = check_password_hash(stored, password)
@@ -1433,7 +1433,7 @@ def api_login():
         return resp
     finally:
         db.close()
-
+        
 
 @app.route("/api/logout", methods=["POST"])
 def api_logout():
