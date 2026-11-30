@@ -877,11 +877,11 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           <div class="section-title"><span>社員帳號</span></div>
           <div class="field">
             <label>帳號</label>
-            <input type="text" id="accUser" placeholder="輸入帳號" enterkeyhint="next" autocomplete="username" />
+            <input type="text" id="accUser" placeholder="輸入帳號" autocomplete="username" />
           </div>
           <div class="field">
             <label>密碼</label>
-            <input type="password" id="accPass" placeholder="輸入密碼" enterkeyhint="go" autocomplete="current-password" />
+            <input type="password" id="accPass" placeholder="輸入密碼" autocomplete="current-password" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
