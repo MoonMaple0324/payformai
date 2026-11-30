@@ -334,7 +334,6 @@ def get_machine_status_payload():
         "pending_queue": pending_queue,
         "last_seen": last_seen,
         "last_seen_text": format_tw_time(last_seen),
-        ),
     }
 
 
