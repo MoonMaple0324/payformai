@@ -1061,7 +1061,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         toast(data.message || "成功");
         if (passEl) passEl.value = "";
         await refreshState();
-        switchTab("home");
+        openPage("home");
       } catch (e) {
         toast(e.message || "發生錯誤");
       }
