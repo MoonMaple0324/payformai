@@ -841,6 +841,15 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         </div>
 
         <div class="glass-card">
+          <div class="section-title"><span>查詢社員點數與明細</span></div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <input type="text" id="lookupUser" class="glass-input" placeholder="輸入要查詢的帳號" style="flex:1;" />
+            <button class="btn-primary" style="width:auto; white-space:nowrap;" onclick="adminLookupUser()">查詢</button>
+          </div>
+          <div id="lookupResult" style="font-size:13px; color:var(--muted);">輸入帳號後按查詢，即可查看點數與近期明細</div>
+        </div>
+
+        <div class="glass-card">
           <div class="section-title"><span>管理員加值區</span></div>
           <div class="field">
             <label>目標帳號</label>
@@ -1174,6 +1183,53 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
       }
     }
+
+    async function adminLookupUser() {
+   const box = document.getElementById("lookupResult");
+   const username = document.getElementById("lookupUser").value.trim();
+   if (!username) {
+     toast("請輸入帳號");
+     return;
+   }
+   box.innerHTML = `<div style="color:var(--muted); font-size:13px;">查詢中...</div>`;
+   try {
+     const { res, data } = await safeJsonFetch("/api/admin/user_lookup?username=" + encodeURIComponent(username));
+     if (!res.ok || !data.ok) {
+       box.innerHTML = `<div style="color:var(--err); font-size:13px;">${data.error || "查詢失敗"}</div>`;
+       return;
+     }
+     const u = data.user;
+     const logsHtml = data.logs.length
+       ? data.logs.map(r => `
+           <div class="tx-row">
+             <div>
+               <div style="font-weight:700;">${r.action} · ${r.detail}</div>
+               <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+             </div>
+             <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
+               ${r.amount >= 0 ? "+" : ""}${r.amount}
+             </div>
+           </div>
+         `).join("")
+       : `<div style="color:var(--muted); font-size:12.5px; padding-top:6px;">該帳號尚無點數異動紀錄</div>`;
+
+     box.innerHTML = `
+       <div style="padding:10px 12px; border-radius:12px; background:rgba(255,255,255,0.62); margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+         <div>
+           <div style="font-weight:800; color:var(--ink); font-size:14px;">${u.username} <span style="font-size:11.5px; color:var(--muted);">#${u.id}</span></div>
+           <div style="font-size:11px; color:var(--muted);">${u.is_admin ? "管理員" : "一般社員"} · 註冊：${u.created_at || "無紀錄"}</div>
+         </div>
+         <div style="text-align:right;">
+           <div style="font-size:20px; font-weight:900; color:var(--ink);">${u.balance} <span style="font-size:12px;">PTS</span></div>
+           <div style="font-size:11px; color:var(--muted);">可投 ${Math.floor(u.balance / COST)} 道</div>
+         </div>
+       </div>
+       ${logsHtml}
+     `;
+   } catch (e) {
+     box.innerHTML = `<div style="color:var(--err); font-size:13px;">${e.message}</div>`;
+   }
+ }
 
     refreshState();
     setInterval(refreshState, 10000);
@@ -1564,6 +1620,52 @@ def api_admin_control():
         return jsonify({"ok": False, "error": "未知的操作指令"}), 400
     finally:
         db.close()
+
+
+@app.route("/api/admin/user_lookup")
+@admin_required
+def api_admin_user_lookup():
+    username = (request.args.get("username") or "").strip()
+    if not username:
+        return jsonify({"ok": False, "error": "請輸入社員帳號"}), 400
+
+    db = DBConnection()
+    try:
+        cur = db.execute(
+            "SELECT id, username, balance, bonus, is_admin, created_at FROM users WHERE username = ?",
+            (username,),
+        )
+        u = cur.fetchone()
+        if not u:
+            return jsonify({"ok": False, "error": "找不到該社員帳號"}), 404
+
+        user_dict = dict(u)
+        cur_logs = db.execute(
+            """
+            SELECT action, amount, detail, created_at
+            FROM transactions
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT 20
+            """,
+            (user_dict["id"],),
+        )
+        logs = [dict(r) for r in cur_logs.fetchall()]
+        return jsonify({
+            "ok": True,
+            "user": {
+                "id": user_dict["id"],
+                "username": user_dict["username"],
+                "balance": int(user_dict.get("balance", 0)),
+                "bonus": int(user_dict.get("bonus", 0)),
+                "is_admin": bool(user_dict.get("is_admin", 0)),
+                "created_at": user_dict.get("created_at", ""),
+            },
+            "logs": logs,
+        })
+    finally:
+        db.close()
+
 
 @app.route("/api/logs")
 @login_required
