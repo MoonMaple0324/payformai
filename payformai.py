@@ -3,7 +3,7 @@ import secrets
 import sqlite3
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import (
@@ -89,9 +89,15 @@ class DBConnection:
             pass
 
 
-def now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+TZ_TW = timezone(timedelta(hours=8))
 
+def now_str() -> str:
+    return datetime.now(TZ_TW).strftime("%Y-%m-%d %H:%M:%S")
+
+def format_tw_time(ts: float) -> str:
+    if not ts or ts <= 0:
+        return "未連線"
+    return datetime.fromtimestamp(ts, tz=TZ_TW).strftime("%H:%M:%S")
 
 def safe_alter(db: DBConnection, sql: str):
     try:
@@ -327,10 +333,7 @@ def get_machine_status_payload():
         "machine_name": machine_name,
         "pending_queue": pending_queue,
         "last_seen": last_seen,
-        "last_seen_text": (
-            datetime.fromtimestamp(last_seen).strftime("%H:%M:%S")
-            if last_seen > 0
-            else "未連線"
+        "last_seen_text": format_tw_time(last_seen),
         ),
     }
 
