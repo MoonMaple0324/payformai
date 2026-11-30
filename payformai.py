@@ -35,6 +35,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "NDHU_SECRET")
 
 DB_PATH = os.environ.get("DB_PATH", "NDHU_MAI.db")
+ADMIN_USERNAMES = {"admin", "MoonMaple"}
 ADMIN_KEY = os.environ.get("ADMIN_KEY", "MAI_ADMIN")
 COST_PER_CREDIT = int(os.environ.get("COST_PER_CREDIT", "10"))
 MACHINE_ONLINE_TIMEOUT = int(os.environ.get("MACHINE_ONLINE_TIMEOUT", "90"))
@@ -392,7 +393,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       overflow: hidden;
     }
 
-    /* 二次元日系萌妹子背景層（可替換為你的圖片或 /static/bg_moe.jpg） */
     .moe-bg {
       position: absolute;
       inset: 0;
@@ -444,6 +444,17 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       padding: 2px 7px;
       border-radius: 999px;
       letter-spacing: 0.5px;
+    }
+
+    .admin-chip {
+      background: rgba(2, 132, 199, 0.14);
+      color: var(--brand);
+      border: 1px solid rgba(2, 132, 199, 0.35);
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
     }
 
     .sync-pill {
@@ -649,6 +660,18 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       cursor: pointer;
     }
 
+    .btn-danger {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(220, 38, 38, 0.3);
+      background: rgba(254, 226, 226, 0.75);
+      color: var(--err);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
     .tx-row {
       display: flex;
       justify-content: space-between;
@@ -661,6 +684,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
     .page { display: none; }
     .page.active { display: block; }
+    .admin-only { display: none; }
 
     .dock-wrap {
       position: fixed;
@@ -746,6 +770,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <div>
               <span class="user-name" id="uName">未登入</span>
               <span id="uId" style="margin-left:6px; font-size:11.5px;"></span>
+              <span id="uAdminBadge" class="admin-chip" style="display:none;">管理員</span>
             </div>
             <button class="link-btn" onclick="openPage('account')" id="authActionBtn">登入 / 註冊</button>
           </div>
@@ -792,22 +817,29 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- 明細 -->
+      <!-- 個人明細 -->
       <div id="page-logs" class="page">
         <div class="glass-card">
-          <div class="section-title"><span>點數明細</span></div>
+          <div class="section-title"><span>我的點數明細</span></div>
           <div id="logsBox"><div style="color:var(--muted); font-size:13px;">請先登入</div></div>
         </div>
       </div>
 
-      <!-- 管理 -->
+      <!-- 管理員專屬：操控台 + 加值區 + 全站近期明細 -->
       <div id="page-admin" class="page">
         <div class="glass-card">
-          <div class="section-title"><span>幹部加點</span></div>
-          <div class="field">
-            <label>管理員密鑰</label>
-            <input type="password" id="admKey" placeholder="ADMIN_KEY" />
+          <div class="section-title">
+            <span>機台操控台</span>
+            <span style="font-size:11.5px; color:var(--muted);" id="admMachineInfo">檢查中</span>
           </div>
+          <div class="btn-row">
+            <button class="btn-ghost" onclick="adminControl('test_coin')">免扣點測試 +1 道</button>
+            <button class="btn-danger" onclick="adminControl('clear_queue')">清空待投佇列</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title"><span>管理員加值區</span></div>
           <div class="field">
             <label>目標帳號</label>
             <input type="text" id="admUser" placeholder="輸入社員帳號" />
@@ -817,6 +849,14 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <input type="number" id="admPts" value="50" />
           </div>
           <button class="btn-primary" onclick="adminGrant()">送出調整</button>
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title">
+            <span>近期全站點數明細</span>
+            <button class="link-btn" onclick="loadAdminLogs()">重新整理</button>
+          </div>
+          <div id="adminLogsBox"><div style="color:var(--muted); font-size:13px;">載入中...</div></div>
         </div>
       </div>
 
@@ -846,7 +886,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     <div class="dock">
       <button class="dock-btn active" id="nav-home" onclick="openPage('home')">投幣</button>
       <button class="dock-btn" id="nav-logs" onclick="openPage('logs')">明細</button>
-      <button class="dock-btn" id="nav-admin" onclick="openPage('admin')">管理</button>
+      <button class="dock-btn admin-only" id="nav-admin" onclick="openPage('admin')">管理</button>
       <button class="dock-btn" id="nav-account" onclick="openPage('account')">帳號</button>
     </div>
   </div>
@@ -855,6 +895,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
   <script>
     let deferredInstallPrompt = null;
+    let isCurrentAdmin = false;
 
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
@@ -875,7 +916,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
-    
+
     const COST = __COST__;
 
     function toast(msg) {
@@ -900,13 +941,27 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       return { res, data };
     }
 
+    function applyAdminUI(isAdmin) {
+      isCurrentAdmin = Boolean(isAdmin);
+      document.getElementById("nav-admin").style.display = isCurrentAdmin ? "inline-block" : "none";
+      document.getElementById("uAdminBadge").style.display = isCurrentAdmin ? "inline-block" : "none";
+      if (!isCurrentAdmin && document.getElementById("page-admin").classList.contains("active")) {
+        openPage("home");
+      }
+    }
+
     function openPage(name) {
+      if (name === "admin" && !isCurrentAdmin) {
+        toast("僅限管理員進入");
+        return;
+      }
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
       document.querySelectorAll(".dock-btn").forEach(b => b.classList.remove("active"));
       document.getElementById("page-" + name).classList.add("active");
       const nav = document.getElementById("nav-" + name);
       if (nav) nav.classList.add("active");
       if (name === "logs") loadLogs();
+      if (name === "admin") loadAdminLogs();
     }
 
     async function refreshState() {
@@ -920,6 +975,8 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           : "機台離線";
         document.getElementById("lastSeenText").textContent = "回報：" + (s.last_seen_text || "--:--:--");
         document.getElementById("qCount").textContent = s.pending_queue ?? 0;
+        document.getElementById("admMachineInfo").textContent =
+          `${s.machine_name || "手台"} · 佇列 ${s.pending_queue ?? 0} 道`;
         document.querySelectorAll("#coinGrid .coin-btn").forEach(btn => {
           btn.disabled = !online;
         });
@@ -937,14 +994,18 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           document.getElementById("authActionBtn").textContent = "切換帳號";
           document.getElementById("uBalance").textContent = bal;
           document.getElementById("canCredits").textContent = Math.floor(bal / COST);
+          applyAdminUI(m.user.is_admin);
         } else {
           document.getElementById("uName").textContent = "未登入";
           document.getElementById("uId").textContent = "";
           document.getElementById("authActionBtn").textContent = "登入 / 註冊";
           document.getElementById("uBalance").textContent = "0";
           document.getElementById("canCredits").textContent = "0";
+          applyAdminUI(false);
         }
-      } catch (e) {}
+      } catch (e) {
+        applyAdminUI(false);
+      }
     }
 
     async function sendCoin(credits) {
@@ -990,6 +1051,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     async function logoutRequest() {
       await fetch("/api/logout", { method: "POST" });
       toast("已登出");
+      applyAdminUI(false);
       openPage("home");
       refreshState();
     }
@@ -1015,23 +1077,42 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     }
 
     async function adminGrant() {
-      const admin_key = document.getElementById("admKey").value.trim();
       const username = document.getElementById("admUser").value.trim();
       const points = parseInt(document.getElementById("admPts").value, 10);
       try {
         const { res, data } = await safeJsonFetch("/api/admin/grant", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_key, username, points })
+          body: JSON.stringify({ username, points })
         });
         if (res.ok && data.ok) {
           toast("已更新點數");
           refreshState();
+          loadAdminLogs();
         } else {
           toast(data.error || "調整失敗");
         }
       } catch (e) {
         toast(e.message || "送出失敗");
+      }
+    }
+
+    async function adminControl(action) {
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action })
+        });
+        if (res.ok && data.ok) {
+          toast(data.message || "已執行");
+          refreshState();
+          loadAdminLogs();
+        } else {
+          toast(data.error || "操作失敗");
+        }
+      } catch (e) {
+        toast(e.message || "操作失敗");
       }
     }
 
@@ -1051,6 +1132,35 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           <div class="tx-row">
             <div>
               <div style="font-weight:700;">${r.action} · ${r.detail}</div>
+              <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
+            </div>
+            <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
+              ${r.amount >= 0 ? "+" : ""}${r.amount}
+            </div>
+          </div>
+        `).join("");
+      } catch (e) {
+        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
+      }
+    }
+
+    async function loadAdminLogs() {
+      const box = document.getElementById("adminLogsBox");
+      if (!isCurrentAdmin) return;
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/logs");
+        if (!res.ok || !data.ok) {
+          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "讀取失敗"}</div>`;
+          return;
+        }
+        if (!data.logs.length) {
+          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
+          return;
+        }
+        box.innerHTML = data.logs.map(r => `
+          <div class="tx-row">
+            <div>
+              <div style="font-weight:700;">[${r.username || ("#" + r.user_id)}] ${r.action} · ${r.detail}</div>
               <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
             </div>
             <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
@@ -1163,7 +1273,8 @@ def api_register():
             return jsonify({"ok": False, "error": "帳號已存在"}), 409
 
         ts = now_str()
-        init_pts = 30
+        init_pts = 20
+        is_adm = 1 if username in ADMIN_USERNAMES else 0
         if db.is_pg:
             cur = db.execute(
                 """
@@ -1230,6 +1341,9 @@ def api_login():
         if not valid:
             db.commit()
             return jsonify({"ok": False, "error": "帳號或密碼錯誤"}), 401
+
+        if username in ADMIN_USERNAMES and not bool(user.get("is_admin", 0)):
+            db.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user["id"],))
 
         token = secrets.token_hex(24)
         expires_at = time.time() + 86400 * 14
@@ -1354,21 +1468,34 @@ def api_redeem():
         db.close()
 
 
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = get_current_user()
+        if not user:
+            return jsonify({"ok": False, "error": "請先登入帳號"}), 401
+        if not bool(user.get("is_admin", 0)):
+            return jsonify({"ok": False, "error": "權限不足，僅限管理員操作"}), 403
+        request.current_user = user
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
 @app.route("/api/admin/grant", methods=["POST"])
+@admin_required
 def api_admin_grant():
     data = request.get_json(silent=True) or {}
-    admin_key = (data.get("admin_key") or "").strip()
     username = (data.get("username") or "").strip()
     try:
         points = int(data.get("points", 0))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "點數必須為整數"}), 400
 
-    if admin_key != ADMIN_KEY:
-        return jsonify({"ok": False, "error": "管理員密鑰錯誤"}), 403
     if not username or points == 0:
         return jsonify({"ok": False, "error": "請填寫帳號與非零點數"}), 400
 
+    admin_name = request.current_user["username"]
     ts = now_str()
     db = DBConnection()
     try:
@@ -1379,14 +1506,62 @@ def api_admin_grant():
 
         db.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (points, u["id"]))
         db.execute(
-            "INSERT INTO transactions (user_id, action, amount, detail, created_at) VALUES (?, '管理員加點', ?, '後台調整', ?)",
-            (u["id"], points, ts),
+            "INSERT INTO transactions (user_id, action, amount, detail, created_at) VALUES (?, '管理員加點', ?, ?, ?)",
+            (u["id"], points, f"由 {admin_name} 調整", ts),
         )
         db.commit()
         return jsonify({"ok": True})
     finally:
         db.close()
 
+
+@app.route("/api/admin/logs")
+@admin_required
+def api_admin_logs():
+    db = DBConnection()
+    try:
+        cur = db.execute(
+            """
+            SELECT t.id, t.user_id, u.username, t.action, t.amount, t.detail, t.created_at
+            FROM transactions t
+            LEFT JOIN users u ON t.user_id = u.id
+            ORDER BY t.id DESC
+            LIMIT 50
+            """
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        return jsonify({"ok": True, "logs": rows})
+    finally:
+        db.close()
+
+
+@app.route("/api/admin/control", methods=["POST"])
+@admin_required
+def api_admin_control():
+    data = request.get_json(silent=True) or {}
+    action = (data.get("action") or "").strip()
+    admin_user = request.current_user
+    ts = now_str()
+    db = DBConnection()
+    try:
+        if action == "test_coin":
+            db.execute(
+                "INSERT INTO coin_queue (user_id, credits, status, created_at) VALUES (?, 1, 'pending', ?)",
+                (admin_user["id"], ts),
+            )
+            db.execute(
+                "INSERT INTO transactions (user_id, action, amount, detail, created_at) VALUES (?, '管理員測試', 0, '測試投幣 1 道', ?)",
+                (admin_user["id"], ts),
+            )
+            db.commit()
+            return jsonify({"ok": True, "message": "已送出測試投幣 1 道"})
+        elif action == "clear_queue":
+            db.execute("UPDATE coin_queue SET status = 'cancelled', pulled_at = ? WHERE status = 'pending'", (ts,))
+            db.commit()
+            return jsonify({"ok": True, "message": "已清空待投佇列"})
+        return jsonify({"ok": False, "error": "未知的操作指令"}), 400
+    finally:
+        db.close()
 
 @app.route("/api/logs")
 @login_required
