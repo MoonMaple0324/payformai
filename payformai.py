@@ -1204,7 +1204,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         renderAdminRoster();
         renderAdminGroupedTx(data.transactions || []);
       } catch (e) {
-        console.error(e);
+        toast(e.message || "載入管理總覽失敗");
       }
     }
 
@@ -1231,30 +1231,33 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
       if (summaryEl) {
         const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
-        summaryEl.textContent = `共 ${total} 人（第 ${rangeText} 位）`;
+        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
       }
       if (pageInfoEl) pageInfoEl.textContent = `第 ${adminRosterPage} / ${totalPages} 組`;
       if (prevBtn) prevBtn.disabled = adminRosterPage <= 1;
       if (nextBtn) nextBtn.disabled = adminRosterPage >= totalPages;
 
       if (slice.length === 0) {
-        listEl.innerHTML = `<div style="opacity:.6;text-align:center;padding:12px;">尚無社員資料</div>`;
+        listEl.innerHTML = `<div style="opacity:.65;text-align:center;padding:14px;font-size:13px;">尚無社員資料</div>`;
         return;
       }
 
       listEl.innerHTML = slice.map((u, idx) => {
         const rank = startIdx + idx + 1;
-        const badge = u.is_admin ? `<span style="font-size:11px;padding:2px 6px;border-radius:999px;background:#111;color:#fff;margin-left:6px;">管理員</span>` : "";
+        const adminBadge = u.is_admin
+          ? `<span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#111;color:#fff;margin-left:6px;">管理員</span>`
+          : "";
         return `
           <div
             onclick="quickSelectUser('${String(u.username).replace(/'/g, "\\'")}')"
-            style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-bottom:1px solid rgba(0,0,0,.07);cursor:pointer;"
+            style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.08);cursor:pointer;"
           >
-            <div>
-              <span style="display:inline-block;width:26px;font-weight:700;opacity:.55;">#${rank}</span>
-              <strong>${u.username}</strong>${badge}
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span style="font-size:12px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(17,17,17,.08);color:#111;">#${rank}</span>
+              <strong style="font-size:14px;color:#111;">${u.username}</strong>
+              ${adminBadge}
             </div>
-            <div style="font-weight:700;">${u.balance} PTS</div>
+            <div style="font-size:14px;font-weight:800;color:#111;white-space:nowrap;">${u.balance} PTS</div>
           </div>
         `;
       }).join("");
@@ -1264,7 +1267,8 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
       if (lookupInput) {
         lookupInput.value = username;
-        toast(`已選取 ${username}`);
+        lookupInput.focus();
+        toast(`已帶入帳號：${username}`);
       }
     }
 
@@ -1273,11 +1277,10 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       if (!box) return;
 
       if (!txList.length) {
-        box.innerHTML = `<div style="opacity:.6;text-align:center;padding:16px;">尚無點數明細</div>`;
+        box.innerHTML = `<div style="opacity:.65;text-align:center;padding:16px;font-size:13px;">尚無點數明細</div>`;
         return;
       }
 
-      // 依日期 (YYYY-MM-DD) 分組，保留最新在前的順序
       const groups = [];
       const map = new Map();
 
@@ -1297,22 +1300,23 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       box.innerHTML = groups.map((g) => {
         const rowsHtml = g.items.map((item) => {
           const sign = item.amount > 0 ? `+${item.amount}` : `${item.amount}`;
-          const color = item.amount >= 0 ? "#16a34a" : "#dc2626";
+          const color = item.amount >= 0 ? "#15803d" : "#dc2626";
           return `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 6px;border-bottom:1px solid rgba(0,0,0,.06);font-size:13px;">
-              <div>
-                <div><strong>${item.username}</strong>・${item.action}</div>
-                <div style="font-size:11px;opacity:.65;">${item.detail || ""}（${item.timeOnly}）</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;margin-bottom:6px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.07);">
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:700;color:#111;">${item.username}・${item.action}</div>
+                <div style="font-size:11px;opacity:.7;margin-top:2px;">${item.detail || "點數異動"}・${item.timeOnly}</div>
               </div>
-              <div style="font-weight:700;color:${color};white-space:nowrap;">${sign} PTS</div>
+              <div style="font-size:13px;font-weight:800;color:${color};white-space:nowrap;">${sign} PTS</div>
             </div>
           `;
         }).join("");
 
         return `
-          <div style="margin-bottom:10px;">
-            <div style="position:sticky;top:0;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);padding:5px 8px;font-size:12px;font-weight:700;border-radius:8px;margin-bottom:4px;z-index:1;">
-              📅 ${g.date}（${g.items.length} 筆）
+          <div style="margin-bottom:12px;">
+            <div style="position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:6px 12px;margin-bottom:6px;border-radius:999px;background:#111;color:#fff;font-size:12px;font-weight:700;">
+              <span>${g.date}</span>
+              <span>${g.items.length} 筆</span>
             </div>
             ${rowsHtml}
           </div>
