@@ -1037,25 +1037,36 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    async function authRequest(url) {
+        async function authRequest(url) {
+      const userEl = document.getElementById("accUser");
+      const passEl = document.getElementById("accPass");
+      const username = (userEl ? userEl.value : "").trim();
+      const password = passEl ? passEl.value : "";
+
+      if (!username || !password) {
+        toast("請輸入帳號與密碼");
+        return;
+      }
+
       try {
         const { res, data } = await safeJsonFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ username, password }),
         });
-        if (res.ok && data.ok) {
-          toast(data.message || "成功");
-          document.getElementById("accPass").value = "";
-          openPage("home");
-          refreshState();
-        } else {
+        if (!res.ok || !data.ok) {
           toast(data.error || "操作失敗");
+          return;
         }
+        toast(data.message || "成功");
+        if (passEl) passEl.value = "";
+        await refreshState();
+        switchTab("home");
       } catch (e) {
-        toast(e.message || "伺服器無回應");
+        toast(e.message || "發生錯誤");
       }
     }
+
 
     async function logoutRequest() {
       await fetch("/api/logout", { method: "POST" });
