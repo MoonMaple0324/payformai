@@ -981,7 +981,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
           <div class="field">
             <label>email</label>
-            <input id="regGmail" class="input" type="email" placeholder="綁定 Gmail（必填，例：name@gmail.com）" autocomplete="email" />
+            <input id="regGmail" class="input" type="email" placeholder="綁定 Email（必填，例：name@gms.ndhu.edu.tw）" autocomplete="email" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
@@ -1006,11 +1006,11 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     <div class="card" style="width:100%; max-width:420px; margin:0;">
       <h3 style="margin:0 0 6px 0;">請先完成卡號與 Gmail 綁定</h3>
       <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
-        為配合手台 NFC 扣款與帳號安全，舊帳號需先綁定卡號與 Gmail 後才能繼續使用。
+        煩請您綁定卡號及學校電子信箱，以解鎖更多功能！
       </p>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <input id="bindCardId" class="input" placeholder="輸入卡號（必填）" autocomplete="off" />
-        <input id="bindGmail" class="input" type="email" placeholder="輸入 @gmail.com（必填）" autocomplete="email" />
+        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（必填）" autocomplete="off" />
+        <input id="bindGmail" class="input" type="email" placeholder="輸入 @gms.ndhu.edu.tw 信箱（必填）" autocomplete="email" />
         <button type="button" class="btn" onclick="submitForceBind()">確認綁定並繼續</button>
       </div>
     </div>
@@ -1193,7 +1193,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     }
     }
     if (!gmail) {
-      toast("請填寫 @gmail.com 信箱");
+      toast("請填寫 @gms.ndhu.edu.tw 信箱");
       if (gmailEl) gmailEl.focus();
       return;
     }
@@ -1656,7 +1656,7 @@ async function submitForceBind(event) {
     return;
   }
   if (!gmail) {
-    toast("請填寫 @gmail.com 信箱");
+    toast("請填寫 @gms.ndhu.edu.tw 信箱");
     if (gmailEl) gmailEl.focus();
     return;
   }
@@ -1803,16 +1803,16 @@ def api_register():
 
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
-    if not card_id:
+    if not card_id or not re.match(r"^\d{20}$", card_id):
         return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
     if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
-        return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gmail.com 信箱"}), 400
+        return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
     try:
         ensure_binding_schema(db)
 
-        # 防刷：同一 IP 24 小時內最多註冊 2 個帳號
+        # 防刷：同一 IP 24 小時內註冊次數上限
         ip = _client_ip()
         cutoff = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
         row = db.execute(
@@ -1823,11 +1823,18 @@ def api_register():
         if cnt >= 4:
             return jsonify({"ok": False, "error": "此網路 24 小時內註冊次數已達上限，請稍後再試"}), 429
 
+        # 檢查帳號、20 碼卡號、Gmail 是否已被其他帳號使用
         if db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
             return jsonify({"ok": False, "error": "帳號已存在"}), 409
 
         if db.execute("SELECT id FROM users WHERE card_id = ?", (card_id,)).fetchone():
             return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
+
+        if db.execute(
+            "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ?",
+            (gmail,),
+        ).fetchone():
+            return jsonify({"ok": False, "error": "此 Gmail 已被其他帳號綁定"}), 409
 
         ts = now_str()
         init_pts = 20
@@ -1842,7 +1849,8 @@ def api_register():
                 """,
                 (username, generate_password_hash(password), init_pts, init_pts, is_adm, card_id, gmail, ts, ts),
             )
-            uid = cur.fetchone()["id"]
+            uid_row = cur.fetchone()
+            uid = uid_row["id"] if isinstance(uid_row, dict) else uid_row[0]
         else:
             cur = db.execute(
                 """
@@ -1866,6 +1874,16 @@ def api_register():
         )
         db.commit()
         return jsonify({"ok": True, "message": f"註冊成功，已綁定卡號並贈送 {init_pts} PTS"})
+
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        msg = str(e).lower()
+        if "unique" in msg or "duplicate" in msg:
+            return jsonify({"ok": False, "error": "帳號、卡號或 Gmail 已被其他帳號使用"}), 409
+        return jsonify({"ok": False, "error": "註冊失敗，請稍後再試"}), 500
     finally:
         db.close()
 
@@ -1961,6 +1979,9 @@ def api_me():
         },
     })
 
+NDHU_EMAIL_RE = re.compile(r"^[a-z0-9]+@gms\.ndhu\.edu\.tw$")
+
+
 @app.route("/api/account/bind", methods=["POST"])
 def api_account_bind():
     user = get_current_user()
@@ -1971,22 +1992,30 @@ def api_account_bind():
     card_id = _norm_card_id(data.get("card_id") or "")
     gmail = _norm_gmail(data.get("gmail") or "")
 
-    if not card_id:
-        return jsonify({"ok": False, "error": "請輸入要綁定的卡號"}), 400
-    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
-        return jsonify({"ok": False, "error": "請輸入有效的 @gmail.com 信箱"}), 400
+    if not card_id or not re.match(r"^\d{20}$", card_id):
+        return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
+    if not gmail or not NDHU_EMAIL_RE.match(gmail):
+        return jsonify({"ok": False, "error": "請輸入有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
     try:
         ensure_binding_schema(db)
 
-        # 檢查是否已被「其他」帳號綁定
-        dup = db.execute(
+        # 檢查卡號是否已被「其他」帳號綁定
+        dup_card = db.execute(
             "SELECT id FROM users WHERE card_id = ? AND id != ?",
             (card_id, user["id"]),
         ).fetchone()
-        if dup:
+        if dup_card:
             return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
+
+        # 檢查信箱是否已被「其他」帳號綁定
+        dup_gmail = db.execute(
+            "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ? AND id != ?",
+            (gmail, user["id"]),
+        ).fetchone()
+        if dup_gmail:
+            return jsonify({"ok": False, "error": "此信箱已被其他帳號綁定"}), 409
 
         ts = now_str()
         db.execute(
@@ -2000,11 +2029,20 @@ def api_account_bind():
         db.commit()
         return jsonify({
             "ok": True,
-            "message": "卡號與 Gmail 綁定完成",
+            "message": "卡號與 NDHU 信箱綁定完成",
             "card_id": card_id,
             "gmail": gmail,
             "needs_binding": False,
         })
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        msg = str(e).lower()
+        if "unique" in msg or "duplicate" in msg:
+            return jsonify({"ok": False, "error": "卡號或信箱已被其他帳號使用"}), 409
+        return jsonify({"ok": False, "error": "綁定失敗，請稍後再試"}), 500
     finally:
         db.close()
 
