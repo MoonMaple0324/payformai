@@ -1122,36 +1122,72 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
 
-        async function authRequest(url) {
-      const userEl = document.getElementById("accUser");
-      const passEl = document.getElementById("accPass");
-      const username = (userEl ? userEl.value : "").trim();
-      const password = passEl ? passEl.value : "";
+      async function authRequest(url) {
+  const userEl = document.getElementById("accUser");
+  const passEl = document.getElementById("accPass");
+  const cardEl = document.getElementById("regCardId");
+  const gmailEl = document.getElementById("regGmail");
 
-      if (!username || !password) {
-        toast("請輸入帳號與密碼");
-        return;
-      }
+  const username = (userEl ? userEl.value : "").trim();
+  const password = passEl ? passEl.value : "";
+  const isRegister = String(url || "").includes("register");
 
-      try {
-        const { res, data } = await safeJsonFetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
-        });
-        if (!res.ok || !data.ok) {
-          toast(data.error || "操作失敗");
-          return;
-        }
-        toast(data.message || "成功");
-        if (passEl) passEl.value = "";
-        await refreshState();
-        openPage("home");
-      } catch (e) {
-        toast(e.message || "發生錯誤");
-      }
+  if (!username || !password) {
+    toast("請輸入帳號與密碼");
+    return;
+  }
+
+  const payload = { username, password };
+
+  if (isRegister) {
+    const card_id = (cardEl ? cardEl.value : "").trim();
+    const gmail = (gmailEl ? gmailEl.value : "").trim();
+
+    if (!card_id) {
+      toast("請填寫並綁定卡號");
+      if (cardEl) cardEl.focus();
+      return;
+    const card_id = (cardEl ? cardEl.value : "").trim();
+    if (!/^\d{20}$/.test(card_id)) {
+      toast("卡號必須為剛好 20 碼數字");
+      if (cardEl) cardEl.focus();
+      return;
+    }
+    }
+    if (!gmail) {
+      toast("請填寫 @gmail.com 信箱");
+      if (gmailEl) gmailEl.focus();
+      return;
     }
 
+    payload.card_id = card_id;
+    payload.gmail = gmail;
+  }
+
+  try {
+    const { res, data } = await safeJsonFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !data.ok) {
+      toast(data.error || "操作失敗");
+      return;
+    }
+
+    toast(data.message || "成功");
+    if (passEl) passEl.value = "";
+    if (isRegister) {
+      if (cardEl) cardEl.value = "";
+      if (gmailEl) gmailEl.value = "";
+    }
+
+    await refreshState();
+    openPage("home");
+  } catch (e) {
+    toast(e.message || "發生錯誤");
+  }
+}
 
     async function logoutRequest() {
       await fetch("/api/logout", { method: "POST" });
@@ -1680,9 +1716,12 @@ def _client_ip() -> str:
         return xff.split(",")[0].strip()
     return (request.remote_addr or "unknown").strip()
 
-def _norm_card_id(raw: str) -> str:
-    return re.sub(r"[\s\-]+", "", (raw or "").strip()).upper()
+CARD_20_RE = re.compile(r"^\d{20}$")
 
+def _norm_card_id(val) -> str:
+    s = str(val or "").strip()
+    return s if CARD_20_RE.match(s) else ""
+    
 def _norm_gmail(raw: str) -> str:
     return (raw or "").strip().lower()
 
@@ -1700,7 +1739,7 @@ def api_register():
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
     if not card_id:
-        return jsonify({"ok": False, "error": "註冊時必須填寫並綁定卡號"}), 400
+        return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
     if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
         return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gmail.com 信箱"}), 400
 
@@ -1716,7 +1755,7 @@ def api_register():
             (ip, cutoff),
         ).fetchone()
         cnt = int((row["cnt"] if isinstance(row, dict) else row[0]) or 0)
-        if cnt >= 2:
+        if cnt >= 4:
             return jsonify({"ok": False, "error": "此網路 24 小時內註冊次數已達上限，請稍後再試"}), 429
 
         if db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
