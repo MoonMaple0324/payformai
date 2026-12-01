@@ -3,8 +3,10 @@ import secrets
 import sqlite3
 import time
 import traceback
+import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+
 
 from flask import (
     Flask,
@@ -91,6 +93,12 @@ class DBConnection:
 
 TZ_TW = timezone(timedelta(hours=8))
 
+def normalize_card_id(raw: str) -> str:
+    return re.sub(r"[\s\-]+", "", (raw or "").strip()).upper()
+
+def normalize_gmail(raw: str) -> str:
+    return (raw or "").strip().lower()
+
 def now_str() -> str:
     return datetime.now(TZ_TW).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -108,6 +116,44 @@ def safe_alter(db: DBConnection, sql: str):
             db.conn.rollback()
         except Exception:
             pass
+
+
+def ensure_binding_schema(db):
+    # 1. 為 users 補齊 card_id、gmail、card_bound_at 欄位
+    alter_cmds = [
+        "ALTER TABLE users ADD COLUMN card_id TEXT",
+        "ALTER TABLE users ADD COLUMN gmail TEXT",
+        "ALTER TABLE users ADD COLUMN card_bound_at TEXT",
+    ]
+    for sql in alter_cmds:
+        try:
+            db.execute(sql)
+        except Exception:
+            pass
+
+    # 2. 避免同一張卡號被重複綁定（允許 NULL）
+    try:
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_card_id_unique ON users(card_id) WHERE card_id IS NOT NULL")
+    except Exception:
+        pass
+
+    # 3. 註冊防刷紀錄表
+    if db.is_pg:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS register_logs (
+                id SERIAL PRIMARY KEY,
+                ip TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+    else:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS register_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ip TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
 
 
 def init_db():
@@ -840,19 +886,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="glass_card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;">已註冊成員名冊</h3>
-            <span class="pill" id="memberRosterSummary" style="font-size:12px;">共 0 人</span>
-          </div>
-          <div id="adminMemberList"><div style="color:var(--muted); font-size:13px;">載入中...</div></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;">
-            <button type="button" class="btn secondary" id="memberPrevBtn" onclick="changeMemberPage(-1)" style="width:auto;padding:8px 14px;">上一組</button>
-            <span id="memberPageInfo" style="font-size:13px;font-weight:700;">第 1 / 1 組</span>
-            <button type="button" class="btn secondary" id="memberNextBtn" onclick="changeMemberPage(1)" style="width:auto;padding:8px 14px;">下一組</button>
-          </div>
-        </div>
-
         <div class="glass-card">
           <div class="section-title"><span>查詢社員點數與明細</span></div>
           <div class="btn-row" style="margin-bottom:10px;">
@@ -896,6 +929,14 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <label>密碼</label>
             <input type="password" id="accPass" placeholder="輸入密碼" autocomplete="current-password" />
           </div>
+          <div class="field">
+            <label>卡號</label>
+            <input id="regCardId" class="input" placeholder="綁定卡號（必填）" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>email</label>
+            <input id="regGmail" class="input" type="email" placeholder="綁定 Gmail（必填，例：name@gmail.com）" autocomplete="email" />
+          </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
             <button class="btn-ghost" onclick="authRequest('/api/register')">註冊</button>
@@ -912,6 +953,20 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       <button class="dock-btn" id="nav-logs" onclick="openPage('logs')">明細</button>
       <button class="dock-btn admin-only" id="nav-admin" onclick="openPage('admin')">管理</button>
       <button class="dock-btn" id="nav-account" onclick="openPage('account')">帳號</button>
+    </div>
+  </div>
+
+  <div id="forceBindModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:16px;">
+    <div class="card" style="width:100%; max-width:420px; margin:0;">
+      <h3 style="margin:0 0 6px 0;">請先完成卡號與 Gmail 綁定</h3>
+      <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
+        為配合手台 NFC 扣款與帳號安全，舊帳號需先綁定卡號與 Gmail 後才能繼續使用。
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <input id="bindCardId" class="input" placeholder="輸入卡號（必填）" autocomplete="off" />
+        <input id="bindGmail" class="input" type="email" placeholder="輸入 @gmail.com（必填）" autocomplete="email" />
+        <button type="button" class="btn" onclick="submitForceBind()">確認綁定並繼續</button>
+      </div>
     </div>
   </div>
 
@@ -1235,91 +1290,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    let adminMembers = [];
-    let adminMemberPage = 1;
-    const MEMBER_PAGE_SIZE = 10;
-
-    async function loadAdminMembers() {
-      const box = document.getElementById("adminMemberList");
-      if (!isCurrentAdmin || !box) return;
-      try {
-        const { res, data } = await safeJsonFetch("/api/admin/members");
-        if (!res.ok || !data.ok) {
-          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "讀取成員名冊失敗"}</div>`;
-          return;
-        }
-        adminMembers = data.members || [];
-        adminMemberPage = 1;
-        renderAdminMembers();
-      } catch (e) {
-        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
-      }
-    }
-
-    function changeMemberPage(delta) {
-      const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
-      adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
-      renderAdminMembers();
-    }
-
-    function renderAdminMembers() {
-      const box = document.getElementById("adminMemberList");
-      const summaryEl = document.getElementById("memberRosterSummary");
-      const pageInfoEl = document.getElementById("memberPageInfo");
-      const prevBtn = document.getElementById("memberPrevBtn");
-      const nextBtn = document.getElementById("memberNextBtn");
-      if (!box) return;
-
-      const total = adminMembers.length;
-      const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
-      if (adminMemberPage > totalPages) adminMemberPage = totalPages;
-
-      const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
-      const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
-
-      if (summaryEl) {
-        const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
-        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
-      }
-      if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
-      if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
-      if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
-
-      if (!slice.length) {
-        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
-        return;
-      }
-
-      box.innerHTML = slice.map((m, idx) => {
-        const no = startIdx + idx + 1;
-        const badge = m.is_admin
-          ? `<span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#111;color:#fff;margin-left:6px;">管理員</span>`
-          : "";
-        return `
-          <div
-            onclick="selectMemberToLookup('${String(m.username).replace(/'/g, "\\'")}')"
-            style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.08);cursor:pointer;"
-          >
-            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-              <span style="font-size:12px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(17,17,17,.08);color:#111;">#${no}</span>
-              <strong style="font-size:14px;color:#111;">${m.username}</strong>
-              ${badge}
-            </div>
-            <div style="font-size:13px;font-weight:800;color:#111;white-space:nowrap;">${m.balance} PTS</div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function selectMemberToLookup(username) {
-      const input = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
-      if (input) {
-        input.value = username;
-        input.focus();
-        toast(`已帶入成員：${username}`);
-      }
-    }
-
     async function adminLookupUser() {
        const box = document.getElementById("lookupResult");
        const username = document.getElementById("lookupUser").value.trim();
@@ -1366,6 +1336,54 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
      box.innerHTML = `<div style="color:var(--err); font-size:13px;">${e.message}</div>`;
    }
  }
+
+ let mustBindAccount = false;
+
+ function updateForceBindingGate(userObj) {
+    const modal = document.getElementById("forceBindModal");
+    if (!userObj) {
+      mustBindAccount = false;
+      if (modal) modal.style.display = "none";
+      return;
+    }
+    const hasCard = Boolean((userObj.card_id || "").trim());
+    const hasGmail = Boolean((userObj.gmail || "").trim());
+    mustBindAccount = !(hasCard && hasGmail);
+
+    if (modal) {
+      modal.style.display = mustBindAccount ? "flex" : "none";
+    }
+  }
+ 
+  async function submitForceBind() {
+    const cardEl = document.getElementById("bindCardId");
+    const gmailEl = document.getElementById("bindGmail");
+    const card_id = (cardEl ? cardEl.value : "").trim();
+    const gmail = (gmailEl ? gmailEl.value : "").trim();
+
+    if (!card_id || !gmail) {
+      toast("請完整填寫卡號與 Gmail");
+      return;
+    }
+
+    try {
+      const { res, data } = await safeJsonFetch("/api/account/bind", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ card_id, gmail }),
+      });
+      if (!res.ok || !data.ok) {
+        toast(data.error || "綁定失敗");
+        return;
+      }
+      toast(data.message || "綁定成功");
+      if (typeof refreshState === "function") {
+        await refreshState();
+      }
+    } catch (e) {
+      toast(e.message || "連線失敗");
+    }
+  }
 
     refreshState();
     setInterval(refreshState, 10000);
@@ -1451,53 +1469,91 @@ def health():
         "last_db_error": LAST_DB_ERROR,
     })
 
+def _client_ip() -> str:
+    xff = request.headers.get("X-Forwarded-For", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return (request.remote_addr or "unknown").strip()
+
+def _norm_card_id(raw: str) -> str:
+    return re.sub(r"[\s\-]+", "", (raw or "").strip()).upper()
+
+def _norm_gmail(raw: str) -> str:
+    return (raw or "").strip().lower()
 
 @app.route("/api/register", methods=["POST"])
 def api_register():
     data = request.get_json(silent=True) or request.form or {}
     username = (data.get("username") or "").strip()
     password = data.get("password") or ""
+    card_id = _norm_card_id(data.get("card_id") or "")
+    gmail = _norm_gmail(data.get("gmail") or "")
+
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
+    if not card_id:
+        return jsonify({"ok": False, "error": "註冊時必須填寫並綁定卡號"}), 400
+    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
+        return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gmail.com 信箱"}), 400
 
     db = DBConnection()
     try:
-        cur = db.execute("SELECT id FROM users WHERE username = ?", (username,))
-        if cur.fetchone():
+        ensure_binding_schema(db)
+
+        # 防刷：同一 IP 24 小時內最多註冊 2 個帳號
+        ip = _client_ip()
+        cutoff = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+        row = db.execute(
+            "SELECT COUNT(*) AS cnt FROM register_logs WHERE ip = ? AND created_at >= ?",
+            (ip, cutoff),
+        ).fetchone()
+        cnt = int((row["cnt"] if isinstance(row, dict) else row[0]) or 0)
+        if cnt >= 2:
+            return jsonify({"ok": False, "error": "此網路 24 小時內註冊次數已達上限，請稍後再試"}), 429
+
+        if db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
             return jsonify({"ok": False, "error": "帳號已存在"}), 409
+
+        if db.execute("SELECT id FROM users WHERE card_id = ?", (card_id,)).fetchone():
+            return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
 
         ts = now_str()
         init_pts = 20
         is_adm = 1 if username in ADMIN_USERNAMES else 0
+
         if db.is_pg:
             cur = db.execute(
                 """
-                INSERT INTO users (username, password_hash, balance, bonus, is_admin, created_at)
-                VALUES (?, ?, ?, ?, 0, ?)
+                INSERT INTO users (username, password_hash, balance, bonus, is_admin, card_id, gmail, card_bound_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """,
-                (username, generate_password_hash(password), init_pts, init_pts, ts),
+                (username, generate_password_hash(password), init_pts, init_pts, is_adm, card_id, gmail, ts, ts),
             )
             uid = cur.fetchone()["id"]
         else:
             cur = db.execute(
                 """
-                INSERT INTO users (username, password_hash, balance, bonus, is_admin, created_at)
-                VALUES (?, ?, ?, ?, 0, ?)
+                INSERT INTO users (username, password_hash, balance, bonus, is_admin, card_id, gmail, card_bound_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (username, generate_password_hash(password), init_pts, init_pts, ts),
+                (username, generate_password_hash(password), init_pts, init_pts, is_adm, card_id, gmail, ts, ts),
             )
             uid = cur.lastrowid
 
         db.execute(
             """
             INSERT INTO transactions (user_id, action, amount, detail, created_at)
-            VALUES (?, '註冊禮', ?, '新帳號贈送', ?)
+            VALUES (?, '註冊禮', ?, ?, ?)
             """,
-            (uid, init_pts, ts),
+            (uid, init_pts, f"新帳號贈送（卡號:{card_id}）", ts),
+        )
+        db.execute(
+            "INSERT INTO register_logs (ip, created_at) VALUES (?, ?)",
+            (ip, ts),
         )
         db.commit()
-        return jsonify({"ok": True, "message": f"註冊成功，贈送 {init_pts} PTS"})
+        return jsonify({"ok": True, "message": f"註冊成功，已綁定卡號並贈送 {init_pts} PTS"})
     finally:
         db.close()
 
@@ -1584,6 +1640,54 @@ def api_me():
             "is_admin": bool(user.get("is_admin", 0)),
         },
     })
+
+
+@app.route("/api/account/bind", methods=["POST"])
+def api_account_bind():
+    user = get_current_user()
+    if not user:
+        return jsonify({"ok": False, "error": "請先登入"}), 401
+
+    data = request.get_json(silent=True) or request.form or {}
+    card_id = _norm_card_id(data.get("card_id") or "")
+    gmail = _norm_gmail(data.get("gmail") or "")
+
+    if not card_id:
+        return jsonify({"ok": False, "error": "請輸入要綁定的卡號"}), 400
+    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
+        return jsonify({"ok": False, "error": "請輸入有效的 @gmail.com 信箱"}), 400
+
+    db = DBConnection()
+    try:
+        ensure_binding_schema(db)
+
+        # 檢查是否已被「其他」帳號綁定
+        dup = db.execute(
+            "SELECT id FROM users WHERE card_id = ? AND id != ?",
+            (card_id, user["id"]),
+        ).fetchone()
+        if dup:
+            return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
+
+        ts = now_str()
+        db.execute(
+            """
+            UPDATE users
+            SET card_id = ?, gmail = ?, card_bound_at = COALESCE(card_bound_at, ?)
+            WHERE id = ?
+            """,
+            (card_id, gmail, ts, user["id"]),
+        )
+        db.commit()
+        return jsonify({
+            "ok": True,
+            "message": "卡號與 Gmail 綁定完成",
+            "card_id": card_id,
+            "gmail": gmail,
+            "needs_binding": False,
+        })
+    finally:
+        db.close()
 
 
 @app.route("/api/insert_coin", methods=["POST"])
@@ -1757,31 +1861,6 @@ def api_admin_control():
     finally:
         db.close()
 
-
-@app.route("/api/admin/members", methods=["GET"])
-def api_admin_members():
-    user = get_current_user()
-    if not user or not bool(user.get("is_admin", 0)):
-        return jsonify({"ok": False, "error": "無管理員權限"}), 403
-
-    db = DBConnection()
-    try:
-        rows = db.execute(
-            "SELECT id, username, balance, is_admin FROM users ORDER BY id ASC"
-        ).fetchall()
-        members = [
-            {
-                "id": int(r["id"] if not isinstance(r, dict) else r["id"]),
-                "username": r["username"],
-                "balance": int((r["balance"] if not isinstance(r, dict) else r.get("balance")) or 0),
-                "is_admin": bool(r["is_admin"] if not isinstance(r, dict) else r.get("is_admin", 0)),
-            }
-            for r in rows
-        ]
-        return jsonify({"ok": True, "members": members, "total": len(members)})
-    finally:
-        db.close()
-        
 
 @app.route("/api/admin/user_lookup")
 @admin_required
