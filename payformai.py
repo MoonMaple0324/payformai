@@ -1310,10 +1310,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    let adminMembers = [];
-let adminMemberPage = 1;
-const MEMBER_PAGE_SIZE = 10;
-
 let adminMembers = [];
     let adminMemberPage = 1;
     const MEMBER_PAGE_SIZE = 10;
