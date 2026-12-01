@@ -351,6 +351,14 @@ def get_current_user():
         return None
     db = DBConnection()
     try:
+        try:
+            ensure_binding_schema(db)
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
         cur = db.execute(
             """
             SELECT u.*
@@ -364,7 +372,6 @@ def get_current_user():
         return dict(row) if row else None
     finally:
         db.close()
-
 
 def login_required(fn):
     @wraps(fn)
@@ -1935,6 +1942,11 @@ def api_me():
     user = get_current_user()
     if not user:
         return jsonify({"ok": False, "user": None})
+
+    card_id = str(user.get("card_id") or "").strip()
+    gmail = str(user.get("gmail") or "").strip()
+    needs_binding = not bool(card_id and gmail)
+
     return jsonify({
         "ok": True,
         "user": {
@@ -1943,9 +1955,11 @@ def api_me():
             "balance": int(user.get("balance", 0)),
             "bonus": int(user.get("bonus", 0)),
             "is_admin": bool(user.get("is_admin", 0)),
+            "card_id": card_id,
+            "gmail": gmail,
+            "needs_binding": needs_binding,
         },
     })
-
 
 @app.route("/api/account/bind", methods=["POST"])
 def api_account_bind():
