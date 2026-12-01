@@ -840,6 +840,19 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
+        <div class="glass_card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;">已註冊成員名冊</h3>
+            <span class="pill" id="memberRosterSummary" style="font-size:12px;">共 0 人</span>
+          </div>
+          <div id="adminMemberList"><div style="color:var(--muted); font-size:13px;">載入中...</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;">
+            <button type="button" class="btn secondary" id="memberPrevBtn" onclick="changeMemberPage(-1)" style="width:auto;padding:8px 14px;">上一組</button>
+            <span id="memberPageInfo" style="font-size:13px;font-weight:700;">第 1 / 1 組</span>
+            <button type="button" class="btn secondary" id="memberNextBtn" onclick="changeMemberPage(1)" style="width:auto;padding:8px 14px;">下一組</button>
+          </div>
+        </div>
+
         <div class="glass-card">
           <div class="section-title"><span>查詢社員點數與明細</span></div>
           <div class="btn-row" style="margin-bottom:10px;">
@@ -982,7 +995,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         const online = Boolean(s.online);
         document.getElementById("machineDot").className = "dot " + (online ? "on" : "off");
         document.getElementById("machineLabel").textContent = online
-          ? (s.game_running ? "遊戲在線" : "橋接在線")
+          ? (s.game_running ? "遊戲在線" : "電腦開機")
           : "機台離線";
         document.getElementById("lastSeenText").textContent = "回報：" + (s.last_seen_text || "--:--:--");
         document.getElementById("qCount").textContent = s.pending_queue ?? 0;
@@ -1219,6 +1232,91 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         }).join("");
       } catch (e) {
         box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
+      }
+    }
+
+    let adminMembers = [];
+    let adminMemberPage = 1;
+    const MEMBER_PAGE_SIZE = 10;
+
+    async function loadAdminMembers() {
+      const box = document.getElementById("adminMemberList");
+      if (!isCurrentAdmin || !box) return;
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/members");
+        if (!res.ok || !data.ok) {
+          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "讀取成員名冊失敗"}</div>`;
+          return;
+        }
+        adminMembers = data.members || [];
+        adminMemberPage = 1;
+        renderAdminMembers();
+      } catch (e) {
+        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
+      }
+    }
+
+    function changeMemberPage(delta) {
+      const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
+      adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
+      renderAdminMembers();
+    }
+
+    function renderAdminMembers() {
+      const box = document.getElementById("adminMemberList");
+      const summaryEl = document.getElementById("memberRosterSummary");
+      const pageInfoEl = document.getElementById("memberPageInfo");
+      const prevBtn = document.getElementById("memberPrevBtn");
+      const nextBtn = document.getElementById("memberNextBtn");
+      if (!box) return;
+
+      const total = adminMembers.length;
+      const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
+      if (adminMemberPage > totalPages) adminMemberPage = totalPages;
+
+      const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
+      const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
+
+      if (summaryEl) {
+        const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
+        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
+      }
+      if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
+      if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
+      if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
+
+      if (!slice.length) {
+        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
+        return;
+      }
+
+      box.innerHTML = slice.map((m, idx) => {
+        const no = startIdx + idx + 1;
+        const badge = m.is_admin
+          ? `<span style="display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#111;color:#fff;margin-left:6px;">管理員</span>`
+          : "";
+        return `
+          <div
+            onclick="selectMemberToLookup('${String(m.username).replace(/'/g, "\\'")}')"
+            style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.65);border:1px solid rgba(17,17,17,.08);cursor:pointer;"
+          >
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span style="font-size:12px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(17,17,17,.08);color:#111;">#${no}</span>
+              <strong style="font-size:14px;color:#111;">${m.username}</strong>
+              ${badge}
+            </div>
+            <div style="font-size:13px;font-weight:800;color:#111;white-space:nowrap;">${m.balance} PTS</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function selectMemberToLookup(username) {
+      const input = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
+      if (input) {
+        input.value = username;
+        input.focus();
+        toast(`已帶入成員：${username}`);
       }
     }
 
@@ -1656,6 +1754,31 @@ def api_admin_control():
             db.commit()
             return jsonify({"ok": True, "message": "已清空待投佇列"})
         return jsonify({"ok": False, "error": "未知的操作指令"}), 400
+    finally:
+        db.close()
+
+
+@app.route("/api/admin/members", methods=["GET"])
+def api_admin_members():
+    user = get_current_user()
+    if not user or not bool(user.get("is_admin", 0)):
+        return jsonify({"ok": False, "error": "無管理員權限"}), 403
+
+    db = DBConnection()
+    try:
+        rows = db.execute(
+            "SELECT id, username, balance, is_admin FROM users ORDER BY id ASC"
+        ).fetchall()
+        members = [
+            {
+                "id": int(r["id"] if not isinstance(r, dict) else r["id"]),
+                "username": r["username"],
+                "balance": int((r["balance"] if not isinstance(r, dict) else r.get("balance")) or 0),
+                "is_admin": bool(r["is_admin"] if not isinstance(r, dict) else r.get("is_admin", 0)),
+            }
+            for r in rows
+        ]
+        return jsonify({"ok": True, "members": members, "total": len(members)})
     finally:
         db.close()
         
