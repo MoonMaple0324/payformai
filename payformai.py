@@ -1133,6 +1133,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           updateForceBindingGate(null);
         }
       }
+    }
 
     async function sendCoin(credits) {
       try {
