@@ -1314,107 +1314,182 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 let adminMemberPage = 1;
 const MEMBER_PAGE_SIZE = 10;
 
-async function loadAdminMembers() {
-  const box = document.getElementById("adminMemberList");
-  if (!isCurrentAdmin || !box) return;
-  try {
-    const { res, data } = await safeJsonFetch("/api/admin/members");
-    if (!res.ok || !data.ok) {
-      box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "讀取人員名冊失敗"}</div>`;
-      return;
+let adminMembers = [];
+    let adminMemberPage = 1;
+    const MEMBER_PAGE_SIZE = 10;
+
+    function escHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
-    adminMembers = data.members || [];
-    adminMemberPage = 1;
-    renderAdminMembers();
-  } catch (e) {
-    box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
-  }
-}
 
-function changeMemberPage(delta) {
-  const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
-  adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
-  renderAdminMembers();
-}
+    async function loadAdminMembers() {
+      const memberBox = document.getElementById("adminMemberList");
+      if (!isCurrentAdmin || !memberBox) return;
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/members");
+        if (!res.ok || !data.ok) {
+          memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(data.error || "讀取人員名冊失敗")}</div>`;
+          return;
+        }
+        adminMembers = data.members || [];
+        adminMemberPage = 1;
+        renderAdminMembers();
+      } catch (e) {
+        memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(e.message)}</div>`;
+      }
+    }
 
-function escHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+    function changeMemberPage(delta) {
+      const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
+      adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
+      renderAdminMembers();
+    }
 
-function renderAdminMembers() {
-  const box = document.getElementById("adminMemberList");
-  const summaryEl = document.getElementById("memberRosterSummary");
-  const pageInfoEl = document.getElementById("memberPageInfo");
-  const prevBtn = document.getElementById("memberPrevBtn");
-  const nextBtn = document.getElementById("memberNextBtn");
-  if (!box) return;
+    function renderAdminMembers() {
+      const memberBox = document.getElementById("adminMemberList");
+      const summaryEl = document.getElementById("memberRosterSummary");
+      const pageInfoEl = document.getElementById("memberPageInfo");
+      const prevBtn = document.getElementById("memberPrevBtn");
+      const nextBtn = document.getElementById("memberNextBtn");
+      if (!memberBox) return;
 
-  const total = adminMembers.length;
-  const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
-  if (adminMemberPage > totalPages) adminMemberPage = totalPages;
+      const total = adminMembers.length;
+      const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
+      if (adminMemberPage > totalPages) adminMemberPage = totalPages;
 
-  const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
-  const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
+      const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
+      const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
 
-  if (summaryEl) {
-    const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
-    summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
-  }
-  if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
-  if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
-  if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
+      if (summaryEl) {
+        const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
+        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
+      }
+      if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
+      if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
+      if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
 
-  if (!slice.length) {
-    box.innerHTML = `<div style="color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
-    return;
-  }
+      if (!slice.length) {
+        memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
+        return;
+      }
 
-  box.innerHTML = slice.map((m, idx) => {
-    const rank = startIdx + idx + 1;
-    const roleBadge = m.is_admin
-      ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">管理員</span>`
-      : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(17,17,17,.08); color:#111;">一般成員</span>`;
+      memberBox.innerHTML = slice.map((m, idx) => {
+        const rank = startIdx + idx + 1;
+        const roleBadge = m.is_admin
+          ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">管理員</span>`
+          : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(17,17,17,.08); color:#111;">一般成員</span>`;
 
-    const bindStatusBadge = (m.card_id && m.gmail)
-      ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(22,163,74,.14); color:var(--ok);">已綁定</span>`
-      : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(220,38,38,.12); color:var(--err);">未完成綁定</span>`;
+        const bindStatusBadge = (m.card_id && m.gmail)
+          ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(22,163,74,.14); color:var(--ok);">已綁定</span>`
+          : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(220,38,38,.12); color:var(--err);">未完成綁定</span>`;
 
-    const cardText = m.card_id ? escHtml(m.card_id) : `<span style="color:var(--err);">未綁定</span>`;
-    const gmailText = m.gmail ? escHtml(m.gmail) : `<span style="color:var(--err);">未綁定</span>`;
-    const boundAtText = m.card_bound_at ? escHtml(m.card_bound_at) : "—";
-    const createdAtText = m.created_at ? escHtml(m.created_at) : "—";
+        const cardText = m.card_id ? escHtml(m.card_id) : `<span style="color:var(--err);">未綁定</span>`;
+        const gmailText = m.gmail ? escHtml(m.gmail) : `<span style="color:var(--err);">未綁定</span>`;
+        const boundAtText = m.card_bound_at ? escHtml(m.card_bound_at) : "—";
+        const createdAtText = m.created_at ? escHtml(m.created_at) : "—";
 
-    return `
-      <div
-        onclick="selectMemberToLookup('${escHtml(m.username)}')"
-        style="padding:12px; margin-bottom:8px; border-radius:14px; background:rgba(255,255,255,.68); border:1px solid rgba(17,17,17,.08); cursor:pointer;"
-      >
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span style="font-size:12px; font-weight:800; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">#${rank} (ID:${m.id})</span>
-            <strong style="font-size:15px;">${escHtml(m.username)}</strong>
-            ${roleBadge}
-            ${bindStatusBadge}
+        return `
+          <div
+            onclick="selectMemberToLookup('${escHtml(m.username)}')"
+            style="padding:12px; margin-bottom:8px; border-radius:14px; background:rgba(255,255,255,.68); border:1px solid rgba(17,17,17,.08); cursor:pointer;"
+          >
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span style="font-size:12px; font-weight:800; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">#${rank} (ID:${m.id})</span>
+                <strong style="font-size:15px;">${escHtml(m.username)}</strong>
+                ${roleBadge}
+                ${bindStatusBadge}
+              </div>
+              <div style="font-size:14px; font-weight:800; white-space:nowrap;">${m.balance} PTS</div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr; gap:3px; font-size:12px; color:var(--muted);">
+              <div>卡號：<strong style="color:var(--ink, #111);">${cardText}</strong></div>
+              <div>Gmail：<strong style="color:var(--ink, #111);">${gmailText}</strong></div>
+              <div>初始贈點：${m.bonus} PTS・綁定時間：${boundAtText}</div>
+              <div>註冊時間：${createdAtText}</div>
+            </div>
           </div>
-          <div style="font-size:14px; font-weight:800; white-space:nowrap;">${m.balance} PTS</div>
-        </div>
+        `;
+      }).join("");
+    }
 
-        <div style="display:grid; grid-template-columns:1fr; gap:3px; font-size:12px; color:var(--muted);">
-          <div>卡號：<strong style="color:var(--ink, #111);">${cardText}</strong></div>
-          <div>Gmail：<strong style="color:var(--ink, #111);">${gmailText}</strong></div>
-          <div>初始贈點：${m.bonus} PTS・綁定時間：${boundAtText}</div>
-          <div>註冊時間：${createdAtText}</div>
-        </div>
-      </div>
-    `;
-  }).join("");
-}
+    function selectMemberToLookup(username) {
+      const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
+      if (lookupInput) {
+        lookupInput.value = username;
+        lookupInput.focus();
+        toast(`已帶入帳號：${username}`);
+      }
+    }
 
+    async function loadAdminLogs() {
+      const logsBox = document.getElementById("adminLogsBox");
+      if (!isCurrentAdmin) return;
+
+      // 進入管理區載入明細時同步載入人員名冊
+      loadAdminMembers();
+
+      if (!logsBox) return;
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/logs");
+        if (!res.ok || !data.ok) {
+          logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(data.error || "讀取失敗")}</div>`;
+          return;
+        }
+        if (!data.logs.length) {
+          logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
+          return;
+        }
+
+        const logGroups = [];
+        const logGroupMap = new Map();
+
+        for (const r of data.logs) {
+          const rawTime = String(r.created_at || "").trim();
+          const dateMatch = rawTime.match(/\d{4}[-/]\d{2}[-/]\d{2}/);
+          const dateKey = dateMatch ? dateMatch[0].replace(/\//g, "-") : (rawTime.slice(0, 10) || "未知日期");
+
+          if (!logGroupMap.has(dateKey)) {
+            const g = { date: dateKey, items: [] };
+            logGroupMap.set(dateKey, g);
+            logGroups.push(g);
+          }
+          logGroupMap.get(dateKey).items.push(r);
+        }
+
+        logsBox.innerHTML = logGroups.map(g => {
+          const rowsHtml = g.items.map(r => `
+            <div class="tx-row">
+              <div>
+                <div style="font-weight:700;">[${escHtml(r.username || ("#" + r.user_id))}] ${escHtml(r.action)} · ${escHtml(r.detail)}</div>
+                <div style="font-size:11px; color:var(--muted);">${escHtml(r.created_at)}</div>
+              </div>
+              <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
+                ${r.amount >= 0 ? "+" : ""}${r.amount}
+              </div>
+            </div>
+          `).join("");
+
+          return `
+            <div style="margin-bottom:10px;">
+              <div style="position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; border-radius:999px; background:#111; color:#fff; font-size:12px; font-weight:700;">
+                <span>${escHtml(g.date)}</span>
+                <span>${g.items.length} 筆</span>
+              </div>
+              ${rowsHtml}
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(e.message)}</div>`;
+      }
+    }
 function selectMemberToLookup(username) {
   const input = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
   if (input) {
@@ -2151,6 +2226,11 @@ def api_pull_credits():
         })
     finally:
         db.close()
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return ("", 204)
 
 
 init_db()
