@@ -1615,10 +1615,7 @@ function updateForceBindingGate(userObj) {
   const modal = document.getElementById("forceBindModal");
   if (!userObj) {
     mustBindAccount = false;
-    if (modal) {
-      modal.style.display = "none";
-      modal.classList.add("hidden");
-    }
+    if (modal) modal.style.display = "none";
     return;
   }
 
@@ -1628,7 +1625,6 @@ function updateForceBindingGate(userObj) {
 
   if (modal) {
     modal.style.display = mustBindAccount ? "flex" : "none";
-    modal.classList.toggle("hidden", !mustBindAccount);
   }
 }
 
@@ -1659,9 +1655,16 @@ async function submitForceBind() {
       toast(data.error || "綁定失敗");
       return;
     }
+
     toast(data.message || "綁定成功");
     if (cardEl) cardEl.value = "";
     if (gmailEl) gmailEl.value = "";
+
+    // 樂觀更新本機狀態並立即關窗，再以 refreshState() 同步最新後端狀態
+    mustBindAccount = false;
+    const modal = document.getElementById("forceBindModal");
+    if (modal) modal.style.display = "none";
+
     if (typeof refreshState === "function") {
       await refreshState();
     }
