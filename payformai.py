@@ -1250,11 +1250,11 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     }
     
     async function loadAdminLogs() {
-      const box = document.getElementById("adminLogsBox");
       if (!isCurrentAdmin) return;
       loadAdminMembers();
+      
       const box = document.getElementById("adminLogsBox");
-      if (!isCurrentAdmin) return;
+      if (!box) return;
       try {
         const { res, data } = await safeJsonFetch("/api/admin/logs");
         if (!res.ok || !data.ok) {
