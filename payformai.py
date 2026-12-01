@@ -1348,85 +1348,23 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       }
     }
     
-    async function loadAdminLogs() {
-      if (!isCurrentAdmin) return;
-      loadAdminMembers();
-      
-      const box = document.getElementById("adminLogsBox");
-      if (!box) return;
-      try {
-        const { res, data } = await safeJsonFetch("/api/admin/logs");
-        if (!res.ok || !data.ok) {
-          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${data.error || "讀取失敗"}</div>`;
-          return;
-        }
-        if (!data.logs.length) {
-          box.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
-          return;
-        }
-    
-        const groups = [];
-        const groupMap = new Map();
-    
-        for (const r of data.logs) {
-          const rawTime = String(r.created_at || "").trim();
-          const dateMatch = rawTime.match(/\d{4}[-/]\d{2}[-/]\d{2}/);
-          const dateKey = dateMatch ? dateMatch[0].replace(/\//g, "-") : (rawTime.slice(0, 10) || "未知日期");
-    
-          if (!groupMap.has(dateKey)) {
-            const g = { date: dateKey, items: [] };
-            groupMap.set(dateKey, g);
-            groups.push(g);
-          }
-          groupMap.get(dateKey).items.push(r);
-        }
-    
-        box.innerHTML = groups.map(g => {
-          const rowsHtml = g.items.map(r => `
-            <div class="tx-row">
-              <div>
-                <div style="font-weight:700;">[${r.username || ("#" + r.user_id)}] ${r.action} · ${r.detail}</div>
-                <div style="font-size:11px; color:var(--muted);">${r.created_at}</div>
-              </div>
-              <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
-                ${r.amount >= 0 ? "+" : ""}${r.amount}
-              </div>
-            </div>
-          `).join("");
-    
-          return `
-            <div style="margin-bottom:10px;">
-              <div style="position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; border-radius:999px; background:#111; color:#fff; font-size:12px; font-weight:700;">
-                <span>${g.date}</span>
-                <span>${g.items.length} 筆</span>
-              </div>
-              ${rowsHtml}
-            </div>
-          `;
-        }).join("");
-      } catch (e) {
-        box.innerHTML = `<div style="color:var(--muted); font-size:13px;">${e.message}</div>`;
-      }
-    }
+    let adminMembers = [];
+let adminMemberPage = 1;
+const MEMBER_PAGE_SIZE = 10;
 
-let adminMembers = [];
-    let adminMemberPage = 1;
-    const MEMBER_PAGE_SIZE = 10;
+function escHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-    function escHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-   function selectMemberToTopup(username, cardId = "") {
+function selectMemberToTopup(username, cardId = "") {
   const targetVal = username || cardId || "";
   if (!targetVal) return;
 
-  // 依序嘗試常見的加值區目標輸入框 ID，找到就填入並觸發事件
   const candidateIds = ["topupTarget", "adminTopupTarget", "topupUsername", "topupUser", "adminGrantUser"];
   let targetInput = null;
   for (const id of candidateIds) {
@@ -1447,9 +1385,52 @@ let adminMembers = [];
     targetInput.focus();
   }
 
-  // 若原本有查詢函式也想保留，可一併呼叫
   if (typeof selectMemberToLookup === "function") {
     selectMemberToLookup(username);
+  }
+}
+
+function selectMemberToLookup(username) {
+  const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
+  if (lookupInput) {
+    lookupInput.value = username;
+    lookupInput.focus();
+    if (typeof toast === "function") {
+      toast(`已帶入帳號：${username}`);
+    }
+  }
+}
+
+function changeMemberPage(delta) {
+  const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
+  adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
+  renderAdminMembers();
+}
+
+async function loadAdminMembers() {
+  const memberBox = document.getElementById("adminMemberList");
+  if (!memberBox) return;
+
+  if (!isCurrentAdmin) {
+    memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">僅管理員可查看人員名冊</div>`;
+    return;
+  }
+
+  memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">正在讀取人員名冊...</div>`;
+  try {
+    const { res, data } = await safeJsonFetch("/api/admin/members");
+    if (!res.ok || !data.ok) {
+      memberBox.innerHTML = `<div style="color:var(--err); font-size:13px;">${escHtml(data.error || "讀取人員名冊失敗")}</div>`;
+      return;
+    }
+    adminMembers = Array.isArray(data.members) ? data.members : [];
+    adminMemberPage = 1;
+    if (typeof populateClearBindingSelect === "function") {
+      populateClearBindingSelect();
+    }
+    renderAdminMembers();
+  } catch (e) {
+    memberBox.innerHTML = `<div style="color:var(--err); font-size:13px;">${escHtml(e.message || "讀取人員名冊發生錯誤")}</div>`;
   }
 }
 
@@ -1476,7 +1457,6 @@ function renderAdminMembers() {
   if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
   if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
 
-  // 外層改為一行 5 個的網格，窄螢幕自動縮減避免擠壓
   memberBox.style.display = "grid";
   memberBox.style.gridTemplateColumns = window.innerWidth <= 900 ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))";
   memberBox.style.gap = "10px";
@@ -1507,7 +1487,7 @@ function renderAdminMembers() {
       >
         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
           <span style="font-size:11px; font-weight:800; padding:1px 6px; border-radius:999px; background:#111; color:#fff;">#${rank}</span>
-          <strong style="font-size:13px; font-weight:800; white-space:nowrap;">${m.balance} PTS</strong>
+          <strong style="font-size:13px; font-weight:800; white-space:nowrap;">${escHtml(m.balance)} PTS</strong>
         </div>
 
         <div style="font-size:14px; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
@@ -1529,77 +1509,77 @@ function renderAdminMembers() {
     `;
   }).join("");
 }
-    function selectMemberToLookup(username) {
-      const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
-      if (lookupInput) {
-        lookupInput.value = username;
-        lookupInput.focus();
-        toast(`已帶入帳號：${username}`);
-      }
+
+async function loadAdminLogs() {
+  if (!isCurrentAdmin) return;
+
+  if (typeof loadAdminMembers === "function") {
+    loadAdminMembers();
+  }
+
+  const logsBox = document.getElementById("adminLogsBox");
+  if (!logsBox) return;
+
+  logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">正在讀取點數明細...</div>`;
+  try {
+    const { res, data } = await safeJsonFetch("/api/admin/logs");
+    if (!res.ok || !data.ok) {
+      logsBox.innerHTML = `<div style="color:var(--err); font-size:13px;">${escHtml(data.error || "讀取失敗")}</div>`;
+      return;
+    }
+    const logs = Array.isArray(data.logs) ? data.logs : [];
+    if (!logs.length) {
+      logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
+      return;
     }
 
-    async function loadAdminLogs() {
-      const logsBox = document.getElementById("adminLogsBox");
-      if (!isCurrentAdmin) return;
+    const groups = [];
+    const groupMap = new Map();
 
-      // 進入管理區載入明細時同步載入人員名冊
-      loadAdminMembers();
+    for (const r of logs) {
+      const rawTime = String(r.created_at || "").trim();
+      const dateMatch = rawTime.match(/\d{4}[-/]\d{2}[-/]\d{2}/);
+      const dateKey = dateMatch ? dateMatch[0].replace(/\//g, "-") : (rawTime.slice(0, 10) || "未知日期");
 
-      if (!logsBox) return;
-      try {
-        const { res, data } = await safeJsonFetch("/api/admin/logs");
-        if (!res.ok || !data.ok) {
-          logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(data.error || "讀取失敗")}</div>`;
-          return;
-        }
-        if (!data.logs.length) {
-          logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">近期無點數異動</div>`;
-          return;
-        }
-
-        const logGroups = [];
-        const logGroupMap = new Map();
-
-        for (const r of data.logs) {
-          const rawTime = String(r.created_at || "").trim();
-          const dateMatch = rawTime.match(/\d{4}[-/]\d{2}[-/]\d{2}/);
-          const dateKey = dateMatch ? dateMatch[0].replace(/\//g, "-") : (rawTime.slice(0, 10) || "未知日期");
-
-          if (!logGroupMap.has(dateKey)) {
-            const g = { date: dateKey, items: [] };
-            logGroupMap.set(dateKey, g);
-            logGroups.push(g);
-          }
-          logGroupMap.get(dateKey).items.push(r);
-        }
-
-        logsBox.innerHTML = logGroups.map(g => {
-          const rowsHtml = g.items.map(r => `
-            <div class="tx-row">
-              <div>
-                <div style="font-weight:700;">[${escHtml(r.username || ("#" + r.user_id))}] ${escHtml(r.action)} · ${escHtml(r.detail)}</div>
-                <div style="font-size:11px; color:var(--muted);">${escHtml(r.created_at)}</div>
-              </div>
-              <div style="font-weight:800; color:${r.amount >= 0 ? "var(--ok)" : "var(--err)"};">
-                ${r.amount >= 0 ? "+" : ""}${r.amount}
-              </div>
-            </div>
-          `).join("");
-
-          return `
-            <div style="margin-bottom:10px;">
-              <div style="position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; border-radius:999px; background:#111; color:#fff; font-size:12px; font-weight:700;">
-                <span>${escHtml(g.date)}</span>
-                <span>${g.items.length} 筆</span>
-              </div>
-              ${rowsHtml}
-            </div>
-          `;
-        }).join("");
-      } catch (e) {
-        logsBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(e.message)}</div>`;
+      if (!groupMap.has(dateKey)) {
+        const g = { date: dateKey, items: [] };
+        groupMap.set(dateKey, g);
+        groups.push(g);
       }
+      groupMap.get(dateKey).items.push(r);
     }
+
+    logsBox.innerHTML = groups.map(g => {
+      const rowsHtml = g.items.map(r => {
+        const amt = Number(r.amount || 0);
+        return `
+          <div class="tx-row">
+            <div>
+              <div style="font-weight:700;">[${escHtml(r.username || ("#" + r.user_id))}] ${escHtml(r.action)} · ${escHtml(r.detail)}</div>
+              <div style="font-size:11px; color:var(--muted);">${escHtml(r.created_at)}</div>
+            </div>
+            <div style="font-weight:800; color:${amt >= 0 ? "var(--ok)" : "var(--err)"};">
+              ${amt >= 0 ? "+" : ""}${amt}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div style="margin-bottom:10px;">
+          <div style="position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 12px; margin-bottom:6px; border-radius:999px; background:#111; color:#fff; font-size:12px; font-weight:700;">
+            <span>${escHtml(g.date)}</span>
+            <span>${g.items.length} 筆</span>
+          </div>
+          ${rowsHtml}
+        </div>
+      `;
+    }).join("");
+  } catch (e) {
+    logsBox.innerHTML = `<div style="color:var(--err); font-size:13px;">${escHtml(e.message || "讀取失敗")}</div>`;
+  }
+}
+    
 function selectMemberToLookup(username) {
   const input = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
   if (input) {
