@@ -1609,7 +1609,14 @@ function selectMemberToLookup(username) {
    }
  }
 
- let mustBindAccount = false;
+ let isSubmittingBind = false;
+
+function hasValidBinding(userObj) {
+  if (!userObj) return true;
+  const card = String(userObj.card_id || "").trim();
+  const gmail = String(userObj.gmail || "").trim();
+  return Boolean(card && gmail);
+}
 
 function updateForceBindingGate(userObj) {
   const modal = document.getElementById("forceBindModal");
@@ -1619,16 +1626,18 @@ function updateForceBindingGate(userObj) {
     return;
   }
 
-  const hasCard = Boolean(String(userObj.card_id || "").trim());
-  const hasGmail = Boolean(String(userObj.gmail || "").trim());
-  mustBindAccount = !(hasCard && hasGmail);
-
+  mustBindAccount = !hasValidBinding(userObj);
   if (modal) {
     modal.style.display = mustBindAccount ? "flex" : "none";
   }
 }
 
-async function submitForceBind() {
+async function submitForceBind(event) {
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
+  if (isSubmittingBind) return;
+
   const cardEl = document.getElementById("bindCardId");
   const gmailEl = document.getElementById("bindGmail");
   const card_id = (cardEl ? cardEl.value : "").trim();
@@ -1645,6 +1654,7 @@ async function submitForceBind() {
     return;
   }
 
+  isSubmittingBind = true;
   try {
     const { res, data } = await safeJsonFetch("/api/account/bind", {
       method: "POST",
@@ -1660,7 +1670,6 @@ async function submitForceBind() {
     if (cardEl) cardEl.value = "";
     if (gmailEl) gmailEl.value = "";
 
-    // 樂觀更新本機狀態並立即關窗，再以 refreshState() 同步最新後端狀態
     mustBindAccount = false;
     const modal = document.getElementById("forceBindModal");
     if (modal) modal.style.display = "none";
@@ -1670,6 +1679,8 @@ async function submitForceBind() {
     }
   } catch (e) {
     toast(e.message || "連線失敗");
+  } finally {
+    isSubmittingBind = false;
   }
 }
 
