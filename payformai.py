@@ -1113,6 +1113,9 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           document.getElementById("uBalance").textContent = bal;
           document.getElementById("canCredits").textContent = Math.floor(bal / COST);
           applyAdminUI(m.user.is_admin);
+          if (typeof updateForceBindingGate === "function") {
+            updateForceBindingGate(m.user);
+          }
         } else {
           document.getElementById("uName").textContent = "未登入";
           document.getElementById("uId").textContent = "";
@@ -1120,11 +1123,16 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           document.getElementById("uBalance").textContent = "0";
           document.getElementById("canCredits").textContent = "0";
           applyAdminUI(false);
+          if (typeof updateForceBindingGate === "function") {
+            updateForceBindingGate(null);
+          }
         }
       } catch (e) {
         applyAdminUI(false);
+        if (typeof updateForceBindingGate === "function") {
+          updateForceBindingGate(null);
+        }
       }
-    }
 
     async function sendCoin(credits) {
       try {
@@ -1602,51 +1610,64 @@ function selectMemberToLookup(username) {
 
  let mustBindAccount = false;
 
- function updateForceBindingGate(userObj) {
-    const modal = document.getElementById("forceBindModal");
-    if (!userObj) {
-      mustBindAccount = false;
-      if (modal) modal.style.display = "none";
-      return;
-    }
-    const hasCard = Boolean((userObj.card_id || "").trim());
-    const hasGmail = Boolean((userObj.gmail || "").trim());
-    mustBindAccount = !(hasCard && hasGmail);
-
+function updateForceBindingGate(userObj) {
+  const modal = document.getElementById("forceBindModal");
+  if (!userObj) {
+    mustBindAccount = false;
     if (modal) {
-      modal.style.display = mustBindAccount ? "flex" : "none";
+      modal.style.display = "none";
+      modal.classList.add("hidden");
     }
+    return;
   }
- 
-  async function submitForceBind() {
-    const cardEl = document.getElementById("bindCardId");
-    const gmailEl = document.getElementById("bindGmail");
-    const card_id = (cardEl ? cardEl.value : "").trim();
-    const gmail = (gmailEl ? gmailEl.value : "").trim();
 
-    if (!card_id || !gmail) {
-      toast("請完整填寫卡號與 Gmail");
+  const hasCard = Boolean(String(userObj.card_id || "").trim());
+  const hasGmail = Boolean(String(userObj.gmail || "").trim());
+  mustBindAccount = !(hasCard && hasGmail);
+
+  if (modal) {
+    modal.style.display = mustBindAccount ? "flex" : "none";
+    modal.classList.toggle("hidden", !mustBindAccount);
+  }
+}
+
+async function submitForceBind() {
+  const cardEl = document.getElementById("bindCardId");
+  const gmailEl = document.getElementById("bindGmail");
+  const card_id = (cardEl ? cardEl.value : "").trim();
+  const gmail = (gmailEl ? gmailEl.value : "").trim();
+
+  if (!/^\d{20}$/.test(card_id)) {
+    toast("卡號必須為剛好 20 碼數字");
+    if (cardEl) cardEl.focus();
+    return;
+  }
+  if (!gmail) {
+    toast("請填寫 @gmail.com 信箱");
+    if (gmailEl) gmailEl.focus();
+    return;
+  }
+
+  try {
+    const { res, data } = await safeJsonFetch("/api/account/bind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ card_id, gmail }),
+    });
+    if (!res.ok || !data.ok) {
+      toast(data.error || "綁定失敗");
       return;
     }
-
-    try {
-      const { res, data } = await safeJsonFetch("/api/account/bind", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ card_id, gmail }),
-      });
-      if (!res.ok || !data.ok) {
-        toast(data.error || "綁定失敗");
-        return;
-      }
-      toast(data.message || "綁定成功");
-      if (typeof refreshState === "function") {
-        await refreshState();
-      }
-    } catch (e) {
-      toast(e.message || "連線失敗");
+    toast(data.message || "綁定成功");
+    if (cardEl) cardEl.value = "";
+    if (gmailEl) gmailEl.value = "";
+    if (typeof refreshState === "function") {
+      await refreshState();
     }
+  } catch (e) {
+    toast(e.message || "連線失敗");
   }
+}
 
     refreshState();
     setInterval(refreshState, 10000);
