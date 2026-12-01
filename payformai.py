@@ -120,40 +120,62 @@ def safe_alter(db: DBConnection, sql: str):
 
 def ensure_binding_schema(db):
     # 1. 為 users 補齊 card_id、gmail、card_bound_at 欄位
-    alter_cmds = [
-        "ALTER TABLE users ADD COLUMN card_id TEXT",
-        "ALTER TABLE users ADD COLUMN gmail TEXT",
-        "ALTER TABLE users ADD COLUMN card_bound_at TEXT",
-    ]
+    if getattr(db, "is_pg", False):
+        alter_cmds = [
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS card_id TEXT",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS gmail TEXT",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS card_bound_at TEXT",
+        ]
+    else:
+        alter_cmds = [
+            "ALTER TABLE users ADD COLUMN card_id TEXT",
+            "ALTER TABLE users ADD COLUMN gmail TEXT",
+            "ALTER TABLE users ADD COLUMN card_bound_at TEXT",
+        ]
+
     for sql in alter_cmds:
         try:
             db.execute(sql)
         except Exception:
-            pass
+            try:
+                db.rollback()
+            except Exception:
+                pass
 
     # 2. 避免同一張卡號被重複綁定（允許 NULL）
     try:
-        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_card_id_unique ON users(card_id) WHERE card_id IS NOT NULL")
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_card_id_unique ON users(card_id) WHERE card_id IS NOT NULL"
+        )
     except Exception:
-        pass
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
     # 3. 註冊防刷紀錄表
-    if db.is_pg:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS register_logs (
-                id SERIAL PRIMARY KEY,
-                ip TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-    else:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS register_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ip TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
+    try:
+        if getattr(db, "is_pg", False):
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS register_logs (
+                    id SERIAL PRIMARY KEY,
+                    ip TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+        else:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS register_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ip TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 def init_db():
@@ -2109,6 +2131,16 @@ def api_admin_control():
         db.close()
 
 
+def _row_to_dict(row):
+    if row is None:
+        return {}
+    if isinstance(row, dict):
+        return row
+    if hasattr(row, "keys"):
+        return {k: row[k] for k in row.keys()}
+    return {}
+
+
 @app.route("/api/admin/members", methods=["GET"])
 def api_admin_members():
     user = get_current_user()
@@ -2128,7 +2160,7 @@ def api_admin_members():
 
         members = []
         for r in rows:
-            d = dict(r)
+            d = _row_to_dict(r)
             members.append({
                 "id": int(d.get("id") or 0),
                 "username": d.get("username") or "",
@@ -2137,11 +2169,17 @@ def api_admin_members():
                 "is_admin": bool(d.get("is_admin", 0)),
                 "card_id": (d.get("card_id") or "").strip(),
                 "gmail": (d.get("gmail") or "").strip(),
-                "card_bound_at": (d.get("card_bound_at") or "").strip(),
-                "created_at": (d.get("created_at") or "").strip(),
+                "card_bound_at": str(d.get("card_bound_at") or "").strip(),
+                "created_at": str(d.get("created_at") or "").strip(),
             })
 
         return jsonify({"ok": True, "members": members, "total": len(members)})
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return jsonify({"ok": False, "error": f"伺服器內部錯誤: {e}"}), 500
     finally:
         db.close()
 
