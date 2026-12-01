@@ -886,20 +886,20 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-            <h3 style="margin:0;">所有人員名冊</h3>
-            <span class="pill" id="memberRosterSummary">共 0 人</span>
+        <div class="glass-card">
+          <div class="section-title">
+            <span>所有人員名冊</span>
+            <span style="font-size:11.5px; color:var(--muted);" id="memberRosterSummary">共 0 人</span>
           </div>
-        
+    
           <div id="adminMemberList">
             <div style="color:var(--muted); font-size:13px;">載入中...</div>
           </div>
-        
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px;">
-            <button type="button" class="btn secondary" id="memberPrevBtn" onclick="changeMemberPage(-1)" style="width:auto; padding:8px 14px;">上一組</button>
-            <span id="memberPageInfo" style="font-size:13px; font-weight:700;">第 1 / 1 組</span>
-            <button type="button" class="btn secondary" id="memberNextBtn" onclick="changeMemberPage(1)" style="width:auto; padding:8px 14px;">下一組</button>
+    
+          <div class="btn-row" style="align-items:center; margin-top:12px;">
+            <button type="button" class="btn-ghost" id="memberPrevBtn" onclick="changeMemberPage(-1)">上一組</button>
+            <span id="memberPageInfo" style="font-size:12px; font-weight:700; color:var(--muted); text-align:center;">第 1 / 1 組</span>
+            <button type="button" class="btn-ghost" id="memberNextBtn" onclick="changeMemberPage(1)">下一組</button>
           </div>
         </div>
 
