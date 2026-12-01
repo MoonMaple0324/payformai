@@ -1691,8 +1691,11 @@ def api_register():
     data = request.get_json(silent=True) or request.form or {}
     username = (data.get("username") or "").strip()
     password = data.get("password") or ""
-    card_id = _norm_card_id(data.get("regCardId") or "")
-    gmail = _norm_gmail(data.get("regGmail") or "")
+    raw_card = data.get("card_id") if data.get("card_id") is not None else data.get("regCardId")
+    raw_gmail = data.get("gmail") if data.get("gmail") is not None else data.get("regGmail")
+
+    card_id = _norm_card_id(raw_card or "")
+    gmail = _norm_gmail(raw_gmail or "")
 
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
