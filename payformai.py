@@ -1004,7 +1004,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
   <div id="forceBindModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:16px;">
     <div class="card" style="width:100%; max-width:420px; margin:0;">
-      <h3 style="margin:0 0 6px 0;">請先完成卡號與 Gmail 綁定</h3>
+      <h3 style="margin:0 0 6px 0;">請先完成卡號與 Email 綁定</h3>
       <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
         煩請您綁定卡號及學校電子信箱，以解鎖更多功能！
       </p>
@@ -1480,7 +1480,7 @@ let adminMembers = [];
 
             <div style="display:grid; grid-template-columns:1fr; gap:3px; font-size:12px; color:var(--muted);">
               <div>卡號：<strong style="color:var(--ink, #111);">${cardText}</strong></div>
-              <div>Gmail：<strong style="color:var(--ink, #111);">${gmailText}</strong></div>
+              <div>Email：<strong style="color:var(--ink, #111);">${gmailText}</strong></div>
               <div>初始贈點：${m.bonus} PTS・綁定時間：${boundAtText}</div>
               <div>註冊時間：${createdAtText}</div>
             </div>
@@ -1618,11 +1618,14 @@ function selectMemberToLookup(username) {
 
  let isSubmittingBind = false;
 
+const CARD_20_RE = /^\d{20}$/;
+const NDHU_GMS_RE = /^[a-z0-9]+@gms\.ndhu\.edu\.tw$/;
+
 function hasValidBinding(userObj) {
   if (!userObj) return true;
   const card = String(userObj.card_id || "").trim();
-  const gmail = String(userObj.gmail || "").trim();
-  return Boolean(card && gmail);
+  const gmail = String(userObj.gmail || "").trim().toLowerCase();
+  return CARD_20_RE.test(card) && NDHU_GMS_RE.test(gmail);
 }
 
 function updateForceBindingGate(userObj) {
