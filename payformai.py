@@ -954,6 +954,31 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           <button class="btn-primary" onclick="adminGrant()">送出調整</button>
         </div>
 
+        <div id="adminBindingControlBar" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin-bottom:10px; border-radius:12px; background:rgba(255,255,255,.55); border:1px solid rgba(17,17,17,.08);">
+          <strong style="font-size:13px; white-space:nowrap;">綁定管理</strong>
+        
+          <select id="adminClearBindingSelect" onchange="syncClearBindingInputFromSelect()" style="padding:6px 10px; border-radius:8px; border:1px solid rgba(17,17,17,.16); background:#fff; font-size:13px;">
+            <option value="">— 選擇已註冊成員 —</option>
+          </select>
+        
+          <input
+            id="adminClearBindingInput"
+            type="text"
+            placeholder="輸入或貼上帳號 (username)"
+            style="padding:6px 10px; border-radius:8px; border:1px solid rgba(17,17,17,.16); background:#fff; font-size:13px; min-width:180px;"
+          />
+        
+          <button
+            type="button"
+            onclick="submitAdminClearBinding()"
+            style="padding:6px 12px; border-radius:8px; border:1px solid rgba(220,38,38,.35); background:rgba(220,38,38,.1); color:var(--err, #dc2626); font-size:13px; font-weight:700; cursor:pointer;"
+          >
+            清空卡號與信箱
+          </button>
+        
+          <span id="adminClearBindingMsg" style="font-size:12px; color:var(--muted);"></span>
+        </div>
+
         <div class="glass-card">
           <div class="section-title">
             <span>近期全站點數明細</span>
@@ -1397,98 +1422,113 @@ let adminMembers = [];
         .replace(/'/g, "&#39;");
     }
 
-    async function loadAdminMembers() {
-      const memberBox = document.getElementById("adminMemberList");
-      if (!isCurrentAdmin || !memberBox) return;
-      try {
-        const { res, data } = await safeJsonFetch("/api/admin/members");
-        if (!res.ok || !data.ok) {
-          memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(data.error || "讀取人員名冊失敗")}</div>`;
-          return;
-        }
-        adminMembers = data.members || [];
-        adminMemberPage = 1;
-        renderAdminMembers();
-      } catch (e) {
-        memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">${escHtml(e.message)}</div>`;
-      }
+   function selectMemberToTopup(username, cardId = "") {
+  const targetVal = username || cardId || "";
+  if (!targetVal) return;
+
+  // 依序嘗試常見的加值區目標輸入框 ID，找到就填入並觸發事件
+  const candidateIds = ["topupTarget", "adminTopupTarget", "topupUsername", "topupUser", "adminGrantUser"];
+  let targetInput = null;
+  for (const id of candidateIds) {
+    const el = document.getElementById(id);
+    if (el) {
+      targetInput = el;
+      break;
     }
+  }
 
-    function changeMemberPage(delta) {
-      const totalPages = Math.max(1, Math.ceil(adminMembers.length / MEMBER_PAGE_SIZE));
-      adminMemberPage = Math.min(totalPages, Math.max(1, adminMemberPage + delta));
-      renderAdminMembers();
-    }
+  if (targetInput) {
+    targetInput.value = targetVal;
+    targetInput.dispatchEvent(new Event("input", { bubbles: true }));
+    targetInput.dispatchEvent(new Event("change", { bubbles: true }));
 
-    function renderAdminMembers() {
-      const memberBox = document.getElementById("adminMemberList");
-      const summaryEl = document.getElementById("memberRosterSummary");
-      const pageInfoEl = document.getElementById("memberPageInfo");
-      const prevBtn = document.getElementById("memberPrevBtn");
-      const nextBtn = document.getElementById("memberNextBtn");
-      if (!memberBox) return;
+    const section = targetInput.closest("form, section, .card, .panel, [data-topup-section]") || targetInput;
+    section.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    targetInput.focus();
+  }
 
-      const total = adminMembers.length;
-      const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
-      if (adminMemberPage > totalPages) adminMemberPage = totalPages;
+  // 若原本有查詢函式也想保留，可一併呼叫
+  if (typeof selectMemberToLookup === "function") {
+    selectMemberToLookup(username);
+  }
+}
 
-      const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
-      const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
+function renderAdminMembers() {
+  const memberBox = document.getElementById("adminMemberList");
+  const summaryEl = document.getElementById("memberRosterSummary");
+  const pageInfoEl = document.getElementById("memberPageInfo");
+  const prevBtn = document.getElementById("memberPrevBtn");
+  const nextBtn = document.getElementById("memberNextBtn");
+  if (!memberBox) return;
 
-      if (summaryEl) {
-        const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
-        summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
-      }
-      if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
-      if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
-      if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
+  const total = adminMembers.length;
+  const totalPages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
+  if (adminMemberPage > totalPages) adminMemberPage = totalPages;
 
-      if (!slice.length) {
-        memberBox.innerHTML = `<div style="color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
-        return;
-      }
+  const startIdx = (adminMemberPage - 1) * MEMBER_PAGE_SIZE;
+  const slice = adminMembers.slice(startIdx, startIdx + MEMBER_PAGE_SIZE);
 
-      memberBox.innerHTML = slice.map((m, idx) => {
-        const rank = startIdx + idx + 1;
-        const roleBadge = m.is_admin
-          ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">管理員</span>`
-          : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(17,17,17,.08); color:#111;">一般成員</span>`;
+  if (summaryEl) {
+    const rangeText = total === 0 ? "0" : `${startIdx + 1}-${startIdx + slice.length}`;
+    summaryEl.textContent = `共 ${total} 人・第 ${rangeText} 位`;
+  }
+  if (pageInfoEl) pageInfoEl.textContent = `第 ${adminMemberPage} / ${totalPages} 組`;
+  if (prevBtn) prevBtn.disabled = adminMemberPage <= 1;
+  if (nextBtn) nextBtn.disabled = adminMemberPage >= totalPages;
 
-        const bindStatusBadge = (m.card_id && m.gmail)
-          ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(22,163,74,.14); color:var(--ok);">已綁定</span>`
-          : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(220,38,38,.12); color:var(--err);">未完成綁定</span>`;
+  // 外層改為一行 5 個的網格，窄螢幕自動縮減避免擠壓
+  memberBox.style.display = "grid";
+  memberBox.style.gridTemplateColumns = window.innerWidth <= 900 ? "repeat(2, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))";
+  memberBox.style.gap = "10px";
 
-        const cardText = m.card_id ? escHtml(m.card_id) : `<span style="color:var(--err);">未綁定</span>`;
-        const gmailText = m.gmail ? escHtml(m.gmail) : `<span style="color:var(--err);">未綁定</span>`;
-        const boundAtText = m.card_bound_at ? escHtml(m.card_bound_at) : "—";
-        const createdAtText = m.created_at ? escHtml(m.created_at) : "—";
+  if (!slice.length) {
+    memberBox.innerHTML = `<div style="grid-column:1 / -1; color:var(--muted); font-size:13px;">目前尚無已註冊成員</div>`;
+    return;
+  }
 
-        return `
-          <div
-            onclick="selectMemberToLookup('${escHtml(m.username)}')"
-            style="padding:12px; margin-bottom:8px; border-radius:14px; background:rgba(255,255,255,.68); border:1px solid rgba(17,17,17,.08); cursor:pointer;"
-          >
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <span style="font-size:12px; font-weight:800; padding:2px 8px; border-radius:999px; background:#111; color:#fff;">#${rank} (ID:${m.id})</span>
-                <strong style="font-size:15px;">${escHtml(m.username)}</strong>
-                ${roleBadge}
-                ${bindStatusBadge}
-              </div>
-              <div style="font-size:14px; font-weight:800; white-space:nowrap;">${m.balance} PTS</div>
-            </div>
+  memberBox.innerHTML = slice.map((m, idx) => {
+    const rank = startIdx + idx + 1;
+    const roleBadge = m.is_admin
+      ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; background:#111; color:#fff;">管理員</span>`
+      : `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; background:rgba(17,17,17,.08); color:#111;">一般</span>`;
 
-            <div style="display:grid; grid-template-columns:1fr; gap:3px; font-size:12px; color:var(--muted);">
-              <div>卡號：<strong style="color:var(--ink, #111);">${cardText}</strong></div>
-              <div>Email：<strong style="color:var(--ink, #111);">${gmailText}</strong></div>
-              <div>初始贈點：${m.bonus} PTS・綁定時間：${boundAtText}</div>
-              <div>註冊時間：${createdAtText}</div>
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
+    const bindStatusBadge = (m.card_id && m.gmail)
+      ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; background:rgba(22,163,74,.14); color:var(--ok);">已綁定</span>`
+      : `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; background:rgba(220,38,38,.12); color:var(--err);">未綁定</span>`;
 
+    const cardText = m.card_id ? escHtml(m.card_id) : `<span style="color:var(--err);">未綁定</span>`;
+    const gmailText = m.gmail ? escHtml(m.gmail) : `<span style="color:var(--err);">未綁定</span>`;
+
+    return `
+      <div
+        onclick="selectMemberToTopup('${escHtml(m.username)}', '${escHtml(m.card_id || "")}')"
+        title="點擊帶入加值區：${escHtml(m.username)}"
+        style="padding:10px; border-radius:12px; background:rgba(255,255,255,.72); border:1px solid rgba(17,17,17,.1); cursor:pointer; min-width:0; display:flex; flex-direction:column; gap:6px;"
+      >
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+          <span style="font-size:11px; font-weight:800; padding:1px 6px; border-radius:999px; background:#111; color:#fff;">#${rank}</span>
+          <strong style="font-size:13px; font-weight:800; white-space:nowrap;">${m.balance} PTS</strong>
+        </div>
+
+        <div style="font-size:14px; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          ${escHtml(m.username)}
+        </div>
+
+        <div style="display:flex; gap:4px; flex-wrap:wrap;">
+          ${roleBadge}
+          ${bindStatusBadge}
+        </div>
+
+        <div style="font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          卡號：${cardText}
+        </div>
+        <div style="font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          信箱：${gmailText}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
     function selectMemberToLookup(username) {
       const lookupInput = document.getElementById("adminLookupUser") || document.getElementById("targetUser");
       if (lookupInput) {
@@ -1615,6 +1655,107 @@ function selectMemberToLookup(username) {
      box.innerHTML = `<div style="color:var(--err); font-size:13px;">${e.message}</div>`;
    }
  }
+
+ function populateClearBindingSelect() {
+      const selectEl = document.getElementById("adminClearBindingSelect");
+      if (!selectEl || !Array.isArray(adminMembers)) return;
+    
+      const currentVal = selectEl.value;
+      selectEl.innerHTML = `<option value="">— 選擇已註冊成員 —</option>` + adminMembers.map((m) => {
+        const boundTag = (m.card_id || m.gmail) ? "已綁定" : "未綁定";
+        return `<option value="${escHtml(m.username)}">${escHtml(m.username)}（${boundTag}）</option>`;
+      }).join("");
+    
+      if (currentVal) {
+        selectEl.value = currentVal;
+      }
+    }
+    
+    function syncClearBindingInputFromSelect() {
+      const selectEl = document.getElementById("adminClearBindingSelect");
+      const inputEl = document.getElementById("adminClearBindingInput");
+      if (selectEl && inputEl && selectEl.value) {
+        inputEl.value = selectEl.value;
+      }
+    }
+    
+    function setClearBindingTarget(username) {
+      const inputEl = document.getElementById("adminClearBindingInput");
+      const selectEl = document.getElementById("adminClearBindingSelect");
+      if (inputEl) inputEl.value = username || "";
+      if (selectEl && username) {
+        const exists = Array.from(selectEl.options).some((opt) => opt.value === username);
+        selectEl.value = exists ? username : "";
+      }
+    }
+    
+    async function submitAdminClearBinding() {
+      const inputEl = document.getElementById("adminClearBindingInput");
+      const msgEl = document.getElementById("adminClearBindingMsg");
+      const username = String((inputEl && inputEl.value) || "").trim();
+    
+      if (!username) {
+        if (msgEl) msgEl.textContent = "請先選擇或輸入要清空的帳號";
+        return;
+      }
+    
+      const ok = confirm(`確定要清空「${username}」的卡號與 @gms.ndhu.edu.tw 信箱嗎？`);
+      if (!ok) return;
+    
+      try {
+        const { res, data } = await safeJsonFetch("/api/admin/users/clear-binding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username }),
+        });
+    
+        if (!res.ok || !data.ok) {
+          if (msgEl) msgEl.textContent = data.error || "清空失敗";
+          alert(data.error || "清空失敗");
+          return;
+        }
+    
+        if (msgEl) msgEl.textContent = data.message || `已清空 ${username}`;
+        if (inputEl) inputEl.value = "";
+        const selectEl = document.getElementById("adminClearBindingSelect");
+        if (selectEl) selectEl.value = "";
+    
+        if (typeof loadAdminMembers === "function") await loadAdminMembers();
+        if (typeof refreshState === "function") await refreshState();
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message || "發生錯誤";
+        alert(err.message || "發生錯誤");
+      }
+    }
+
+ async function adminClearUserBinding(username) {
+  if (!username) return;
+  const ok = confirm(`確定要清空「${username}」的卡號與 @gms.ndhu.edu.tw 信箱嗎？清空後該使用者將需重新綁定。`);
+  if (!ok) return;
+
+  try {
+    const { res, data } = await safeJsonFetch("/api/admin/users/clear-binding", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+    });
+
+    if (!res.ok || !data.ok) {
+      alert(data.error || "清空綁定失敗");
+      return;
+    }
+
+    alert(data.message || `已清空 ${username} 的綁定資料`);
+    if (typeof loadAdminMembers === "function") {
+      await loadAdminMembers();
+    }
+    if (typeof refreshState === "function") {
+      await refreshState();
+    }
+  } catch (err) {
+    alert(err.message || "發生錯誤");
+  }
+}
 
  let isSubmittingBind = false;
 
@@ -1840,7 +1981,7 @@ def api_register():
             return jsonify({"ok": False, "error": "此 Gmail 已被其他帳號綁定"}), 409
 
         ts = now_str()
-        init_pts = 20
+        init_pts = 0
         is_adm = 1 if username in ADMIN_USERNAMES else 0
 
         if db.is_pg:
@@ -1867,7 +2008,7 @@ def api_register():
         db.execute(
             """
             INSERT INTO transactions (user_id, action, amount, detail, created_at)
-            VALUES (?, '註冊禮', ?, ?, ?)
+            VALUES (?, '註冊禮\', ?, ?, ?)
             """,
             (uid, init_pts, f"新帳號贈送（卡號:{card_id}）", ts),
         )
@@ -2218,6 +2359,93 @@ def api_admin_control():
             db.commit()
             return jsonify({"ok": True, "message": "已清空待投佇列"})
         return jsonify({"ok": False, "error": "未知的操作指令"}), 400
+    finally:
+        db.close()
+
+
+def _is_admin_user(user: dict) -> bool:
+    if not user:
+        return False
+    username = str(user.get("username") or "").strip()
+    return bool(int(user.get("is_admin") or 0) == 1 or username in ADMIN_USERNAMES)
+
+
+@app.route("/api/admin/users/clear-binding", methods=["POST"])
+@login_required
+def api_admin_clear_binding():
+    actor = request.current_user
+    if not _is_admin_user(actor):
+        return jsonify({"ok": False, "error": "需要管理員權限"}), 403
+
+    data = request.get_json(silent=True) or request.form or {}
+    target_username = str(data.get("username") or "").strip()
+    target_user_id = data.get("user_id")
+
+    if not target_username and not target_user_id:
+        return jsonify({"ok": False, "error": "請指定要清空綁定的使用者帳號或 ID"}), 400
+
+    db = DBConnection()
+    try:
+        ensure_binding_schema(db)
+
+        if target_username:
+            row = db.execute(
+                "SELECT id, username, card_id, gmail FROM users WHERE username = ?",
+                (target_username,),
+            ).fetchone()
+        else:
+            row = db.execute(
+                "SELECT id, username, card_id, gmail FROM users WHERE id = ?",
+                (int(target_user_id),),
+            ).fetchone()
+
+        if not row:
+            return jsonify({"ok": False, "error": "找不到指定使用者"}), 404
+
+        target = dict(row)
+        old_card = target.get("card_id") or "無"
+        old_gmail = target.get("gmail") or "無"
+
+        # 清空卡號、信箱與綁定時間，讓該卡號與信箱可重新被綁定
+        db.execute(
+            """
+            UPDATE users
+            SET card_id = NULL, gmail = NULL, card_bound_at = NULL
+            WHERE id = ?
+            """,
+            (target["id"],),
+        )
+
+        # 寫入操作紀錄（若 transactions 欄位為 user_id, action, amount, detail, created_at）
+        db.execute(
+            """
+            INSERT INTO transactions (user_id, action, amount, detail, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                target["id"],
+                "admin_clear_binding",
+                0,
+                f"管理員 {actor.get('username')} 清空卡號與信箱（原卡號: {old_card}，原信箱: {old_gmail}）",
+                now_str(),
+            ),
+        )
+
+        db.commit()
+        return jsonify({
+            "ok": True,
+            "message": f"已清空 {target['username']} 的卡號與信箱",
+            "user_id": target["id"],
+            "username": target["username"],
+            "card_id": None,
+            "gmail": None,
+        })
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return jsonify({"ok": False, "error": f"清空綁定失敗：{e}"}), 500
     finally:
         db.close()
 
