@@ -951,9 +951,9 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
               <strong>+2 道</strong>
               <span>-__C2__ PTS</span>
             </button>
-            <button class="coin-btn" onclick="sendCoin(3)">
-              <strong>+3 道</strong>
-              <span>-__C3__ PTS</span>
+            <button class="coin-btn" onclick="sendKeyO()">
+              <div class="qc-title">1P功能鍵/div>
+              <div class="qc-sub">就那顆紅色三角形</div>
             </button>
           </div>
         </div>
@@ -976,7 +976,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         <div id="rulesModal" class="rules-modal" onclick="closeRulesModal(event)">
           <div class="rules-modal-inner">
             <button type="button" class="rules-modal-close" onclick="closeRulesModal(event, true)">✕</button>
-            <img src="/static/NDHU MGC.jpg" alt="東華音遊社舞萌手台使用規則" class="rules-modal-img" />
+            <img src="/static/NDHU_MGC.png" alt="東華音遊社舞萌手台使用規則" class="rules-modal-img" />
           </div>
         </div>
       </div>
@@ -1269,6 +1269,24 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         }
       } catch (e) {
         toast(e.message || "連線錯誤");
+      }
+    }
+
+    async function sendKeyO() {
+      try {
+        const res = await fetch("/api/queue/key-o", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "key_o", key: "o" }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showToast(data.error || "送出 O 鍵任務失敗");
+          return;
+        }
+        showToast(data.message || "已將 O 鍵指令加入佇列");
+      } catch (err) {
+        showToast("連線失敗，無法送出 O 鍵指令");
       }
     }
 
@@ -2310,6 +2328,58 @@ def api_insert_coin():
         )
         db.commit()
         return jsonify({"ok": True, "credits": credits, "cost": cost, "balance": new_bal})
+    finally:
+        db.close()
+
+
+@app.route("/api/queue/key-o", methods=["POST"])
+@login_required
+def api_queue_key_o():
+    st = get_machine_status_payload()
+    if not st["online"]:
+        return jsonify({"ok": False, "error": "機台目前離線"}), 400
+
+    user = request.current_user
+    ts = now_str()
+
+    db = DBConnection()
+    try:
+        try:
+            db.execute("ALTER TABLE coin_queue ADD COLUMN action TEXT DEFAULT 'coin'")
+            db.commit()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
+        cur = db.execute("SELECT balance FROM users WHERE id = ?", (user["id"],))
+        row = cur.fetchone()
+        bal = int(row["balance"] if row else 0)
+
+        
+        db.execute(
+            """
+            INSERT INTO coin_queue (user_id, credits, action, status, created_at)
+            VALUES (?, ?, ?, 'pending', ?)
+            """,
+            (user["id"], 0, "key_o", ts),
+        )
+        db.execute(
+            """
+            INSERT INTO transactions (user_id, action, amount, detail, created_at)
+            VALUES (?, '功能鍵', 0, '觸發輸出 O 鍵', ?)
+            """,
+            (user["id"], ts),
+        )
+        db.commit()
+        return jsonify({"ok": True, "message": "已送出輸出 O 鍵指令", "balance": bal})
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return jsonify({"ok": False, "error": "寫入指令失敗，請稍後再試"}), 500
     finally:
         db.close()
 
