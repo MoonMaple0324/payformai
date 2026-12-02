@@ -2380,7 +2380,6 @@ def api_queue_key_o_pending():
         )
         rows = cur.fetchall() or []
         count = len(rows)
-
         if count > 0:
             ids = [r["id"] if isinstance(r, dict) else r[0] for r in rows]
             placeholders = ",".join(["?"] * len(ids))
@@ -2389,7 +2388,6 @@ def api_queue_key_o_pending():
                 tuple(ids),
             )
             db.commit()
-
         return jsonify({"ok": True, "count": count})
     except Exception as e:
         try:
