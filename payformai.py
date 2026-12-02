@@ -1926,7 +1926,7 @@ def api_register():
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
     if not card_id or not re.match(r"^\d{20}$", card_id):
         return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
-    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gms\.ndhu\.edu\.tw$"", gmail):
+    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gms\.ndhu\.edu\.tw$", gmail):
         return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
