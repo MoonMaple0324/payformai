@@ -965,7 +965,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <button type="button" class="coin-rules-zoom-btn" onclick="openRulesModal()">放大查看</button>
           </div>
           <img
-            src="/static/NDHU_MGC.jpg"
+            src="/static/NDHU_MGC.png"
             alt="東華音遊社舞萌手台使用規則"
             class="coin-rules-img"
             onclick="openRulesModal()"
