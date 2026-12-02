@@ -560,6 +560,82 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     .dot.on { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
     .dot.off { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.6); }
 
+    .coin-rules-box {
+    margin-top: 14px;
+    margin-bottom: 84px; /* 留出底部導覽列高度，避免被遮住 */
+    padding: 12px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(17, 17, 17, 0.12);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+  }
+  .coin-rules-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #111;
+  }
+  .coin-rules-zoom-btn {
+    border: 1px solid rgba(17, 17, 17, 0.2);
+    background: #fff;
+    color: #111;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .coin-rules-img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    cursor: zoom-in;
+  }
+
+  .rules-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(0, 0, 0, 0.82);
+    padding: 16px;
+    overflow: auto;
+    align-items: center;
+    justify-content: center;
+  }
+  .rules-modal.active {
+    display: flex;
+  }
+  .rules-modal-inner {
+    position: relative;
+    max-width: 720px;
+    width: 100%;
+  }
+  .rules-modal-img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+  }
+  .rules-modal-close {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 999px;
+    background: #fff;
+    color: #111;
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
     .glass-card {
       background: var(--glass-surface);
       backdrop-filter: blur(18px) saturate(135%);
@@ -882,12 +958,26 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div id="handRulesCard" class="glass_card" style="margin-top: 14px; padding: 12px;">
+        <!-- 放在投幣區塊下方 -->
+        <div id="coinRulesBanner" class="coin-rules-box">
+          <div class="coin-rules-head">
+            <span>手台使用規則</span>
+            <button type="button" class="coin-rules-zoom-btn" onclick="openRulesModal()">放大查看</button>
+          </div>
           <img
-            src="/static/images/ndhu-mgc-rules.jpg"
+            src="file:///C:/Users/yeeef/Downloads/NDHU%20MGC.png"
             alt="東華音遊社舞萌手台使用規則"
-            style="display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; border-radius: 12px;"
+            class="coin-rules-img"
+            onclick="openRulesModal()"
           />
+        </div>
+        
+        <!-- 點擊放大燈箱 -->
+        <div id="rulesModal" class="rules-modal" onclick="closeRulesModal(event)">
+          <div class="rules-modal-inner">
+            <button type="button" class="rules-modal-close" onclick="closeRulesModal(event, true)">✕</button>
+            <img src="/static/NDHU MGC.jpg" alt="東華音遊社舞萌手台使用規則" class="rules-modal-img" />
+          </div>
         </div>
       </div>
 
@@ -1181,6 +1271,18 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
         toast(e.message || "連線錯誤");
       }
     }
+
+    function openRulesModal() {
+    const m = document.getElementById("rulesModal");
+    if (m) m.classList.add("active");
+  }
+  function closeRulesModal(e, force = false) {
+    const m = document.getElementById("rulesModal");
+    if (!m) return;
+    if (force || e.target === m) {
+      m.classList.remove("active");
+    }
+  }
 
       async function authRequest(url) {
   const userEl = document.getElementById("accUser");
