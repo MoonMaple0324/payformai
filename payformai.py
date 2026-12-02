@@ -2384,6 +2384,34 @@ def api_queue_key_o():
         db.close()
 
 
+@app.route("/api/queue/key-o/pending", methods=["GET"])
+def api_queue_key_o_pending():
+    db = DBConnection()
+    try:
+        cur = db.execute(
+            "SELECT id FROM coin_queue WHERE status = 'pending' AND credits = 0 ORDER BY id ASC"
+        )
+        rows = cur.fetchall() or []
+        count = len(rows)
+        if count > 0:
+            ids = [r["id"] if isinstance(r, dict) else r[0] for r in rows]
+            placeholders = ",".join(["?"] * len(ids))
+            db.execute(
+                f"UPDATE coin_queue SET status = 'done' WHERE id IN ({placeholders})",
+                tuple(ids),
+            )
+            db.commit()
+        return jsonify({"ok": True, "count": count})
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return jsonify({"ok": False, "error": str(e)}), 500
+    finally:
+        db.close()
+
+
 @app.route("/api/redeem", methods=["POST"])
 @login_required
 def api_redeem():
