@@ -882,15 +882,12 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="glass-card">
-          <div class="section-title">
-            <span>序號儲值</span>
-            <span style="font-size:11.5px; color:var(--muted);">可用：BODY PAY(x)</span>
-          </div>
-          <div class="btn-row">
-            <input type="text" id="quickCode" class="glass-input" placeholder="輸入儲值序號" style="flex:1;" />
-            <button class="btn-primary" style="width:auto; white-space:nowrap;" onclick="redeemCode('quickCode')">兌換</button>
-          </div>
+        <div id="handRulesCard" class="glass_card" style="margin-top: 14px; padding: 12px;">
+          <img
+            src="/static/images/ndhu-mgc-rules.jpg"
+            alt="東華音遊社舞萌手台使用規則"
+            style="display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; border-radius: 12px;"
+          />
         </div>
       </div>
 
@@ -1929,7 +1926,7 @@ def api_register():
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
     if not card_id or not re.match(r"^\d{20}$", card_id):
         return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
-    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gmail\.com$", gmail):
+    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gms\.ndhu\.edu\.tw$"", gmail):
         return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
