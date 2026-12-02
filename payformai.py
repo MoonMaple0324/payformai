@@ -952,8 +952,8 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
               <span>-__C2__ PTS</span>
             </button>
             <button class="coin-btn" onclick="sendKeyO()">
-              <div class="qc-title">1P功能鍵/div>
-              <div class="qc-sub">就那顆紅色三角形</div>
+              <strong>1P 功能鍵</strong>
+              <span>就那顆紅色三角形</span>
             </button>
           </div>
         </div>
