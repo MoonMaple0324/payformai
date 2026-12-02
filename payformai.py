@@ -2336,7 +2336,7 @@ def api_insert_coin():
 @login_required
 def api_queue_key_o():
     st = get_machine_status_payload()
-    if not st["online"]:
+    if not st.get("online"):
         return jsonify({"ok": False, "error": "機台目前離線"}), 400
 
     user = request.current_user
@@ -2344,42 +2344,29 @@ def api_queue_key_o():
 
     db = DBConnection()
     try:
-        try:
-            db.execute("ALTER TABLE coin_queue ADD COLUMN action TEXT DEFAULT 'coin'")
-            db.commit()
-        except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-
         cur = db.execute("SELECT balance FROM users WHERE id = ?", (user["id"],))
         row = cur.fetchone()
-        bal = int(row["balance"] if row else 0)
+        if not row:
+            return jsonify({"ok": False, "error": "找不到使用者資料"}), 404
 
-        
+        bal = int(row["balance"] if isinstance(row, dict) else row[0])
+
         db.execute(
-            """
-            INSERT INTO coin_queue (user_id, credits, action, status, created_at)
-            VALUES (?, ?, ?, 'pending', ?)
-            """,
-            (user["id"], 0, "key_o", ts),
+            "INSERT INTO coin_queue (user_id, credits, status, created_at) VALUES (?, ?, 'pending', ?)",
+            (user["id"], 0, ts),
         )
         db.execute(
-            """
-            INSERT INTO transactions (user_id, action, amount, detail, created_at)
-            VALUES (?, '功能鍵', 0, '觸發輸出 O 鍵', ?)
-            """,
-            (user["id"], ts),
+            "INSERT INTO transactions (user_id, action, amount, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user["id"], "功能鍵", 0, "輸出 O 鍵 (key_o)", ts),
         )
         db.commit()
         return jsonify({"ok": True, "message": "已送出輸出 O 鍵指令", "balance": bal})
-    except Exception:
+    except Exception as e:
         try:
             db.rollback()
         except Exception:
             pass
-        return jsonify({"ok": False, "error": "寫入指令失敗，請稍後再試"}), 500
+        return jsonify({"ok": False, "error": f"寫入指令失敗：{type(e).__name__}: {e}"}), 500
     finally:
         db.close()
 
