@@ -424,7 +424,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   <link rel="apple-touch-icon" href="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSI92KFitzYJ4antc0nnLPIJe8suN2kXx3o-ZNa_t33LA&s=10" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>NDHU Pay · MAIMAI</title>
+  <title>海星呸 · MAIMAI</title>
   <style>
     :root {
       --glass-surface: rgba(255, 255, 255, 0.56);
@@ -939,7 +939,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
         <div class="glass-card">
           <div class="section-title">
-            <span>快捷投幣</span>
+            <span>投幣系統</span>
             <span style="font-size:12px; color:var(--muted);" id="lastSeenText">回報：--:--:--</span>
           </div>
           <div class="coin-grid" id="coinGrid">
@@ -1035,7 +1035,7 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <input type="text" id="admUser" placeholder="輸入社員帳號" />
           </div>
           <div class="field">
-            <label>調整點數（正數加點、負數扣點）</label>
+            <label> 調整點數（正數加點、負數扣點）</label>
             <input type="number" id="admPts" value="50" />
           </div>
           <button class="btn-primary" onclick="adminGrant()">送出調整</button>
@@ -1088,12 +1088,12 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <input type="password" id="accPass" placeholder="輸入密碼" autocomplete="current-password" />
           </div>
           <div class="field">
-            <label>卡號</label>
-            <input id="regCardId" class="input" placeholder="綁定卡號（必填）" autocomplete="off" />
+            <label>［註冊再填］卡號 </label>
+            <input id="regCardId" class="input" placeholder="綁定卡號（可填可不填）" autocomplete="off" />
           </div>
           <div class="field">
-            <label>email</label>
-            <input id="regGmail" class="input" type="email" placeholder="綁定 Email（必填，例：name@gms.ndhu.edu.tw）" autocomplete="email" />
+            <label>［註冊再填］學校電子信箱 </label>
+            <input id="regGmail" class="input" type="email" placeholder="綁定學校信箱（必填，例：191981067@gms.ndhu.edu.tw）" autocomplete="email" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
@@ -1116,12 +1116,12 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
   <div id="forceBindModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:16px;">
     <div class="card" style="width:100%; max-width:420px; margin:0;">
-      <h3 style="margin:0 0 6px 0;">請先完成卡號與 Email 綁定</h3>
+      <h3 style="margin:0 0 6px 0;">請先完成卡號與學校信箱綁定</h3>
       <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
-        煩請您綁定卡號及學校電子信箱，以解鎖更多功能！
+        煩請您綁定卡號［非必填］及學校電子信箱［必填］，以解鎖更多功能！
       </p>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（必填）" autocomplete="off" />
+        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（非必填）" autocomplete="off" />
         <input id="bindGmail" class="input" type="email" placeholder="輸入 @gms.ndhu.edu.tw 信箱（必填）" autocomplete="email" />
         <button type="button" class="btn" onclick="submitForceBind()">確認綁定並繼續</button>
       </div>
@@ -1321,26 +1321,21 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
 
   if (isRegister) {
     const card_id = (cardEl ? cardEl.value : "").trim();
-    const gmail = (gmailEl ? gmailEl.value : "").trim();
+    const gmail = (gmailEl ? gmailEl.value : "").trim().toLowerCase();
 
-    if (!card_id) {
-      toast("請填寫並綁定卡號");
-      if (cardEl) cardEl.focus();
-      return;
-    const card_id = (cardEl ? cardEl.value : "").trim();
-    if (!/^\d{20}$/.test(card_id)) {
-      toast("卡號必須為剛好 20 碼數字");
+    if (card_id && !/^\d{20}$/.test(card_id)) {
+      toast("卡號若填寫，必須為剛好 20 碼數字");
       if (cardEl) cardEl.focus();
       return;
     }
-    }
-    if (!gmail) {
-      toast("請填寫 @gms.ndhu.edu.tw 信箱");
+
+    if (!/^[0-9]{9}@gms\.ndhu\.edu\.tw$/i.test(gmail)) {
+      toast("請填寫純數字 9 碼的 @gms.ndhu.edu.tw 信箱");
       if (gmailEl) gmailEl.focus();
       return;
     }
 
-    payload.card_id = card_id;
+    payload.card_id = card_id || null;
     payload.gmail = gmail;
   }
 
@@ -1954,8 +1949,8 @@ def index():
 @app.route("/manifest.json")
 def pwa_manifest():
     return jsonify({
-        "name": "NDHU PAY",
-        "short_name": "NDHU Pay",
+        "name": "海星呸",
+        "short_name": "海星呸",
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
