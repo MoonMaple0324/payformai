@@ -1322,15 +1322,15 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   if (isRegister) {
     const card_id = (cardEl ? cardEl.value : "").trim();
     const gmail = (gmailEl ? gmailEl.value : "").trim();
-    if (!/^\d{20}$/.test(card_id)) {
-      toast("卡號必須為剛好 20 碼數字");
-      if (cardEl) cardEl.focus();
-      return;
+    if (card_id && !/^\d{20}$/.test(card_id)) {
+        toast("卡號若填寫，必須為剛好 20 碼數字");
+        if (cardEl) cardEl.focus();
+        return;
     }
-    if (!gmail) {
-      toast("請填寫 @gms.ndhu.edu.tw 信箱");
-      if (gmailEl) gmailEl.focus();
-      return;
+    if (!/^[0-9]{9}@gms\.ndhu\.edu\.tw$/i.test(gmail)) {
+        toast("請填寫純數字 9 碼的 @gms.ndhu.edu.tw 信箱");
+        if (gmailEl) gmailEl.focus();
+        return;
     }
 
     payload.card_id = card_id;
