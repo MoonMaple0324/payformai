@@ -1856,7 +1856,10 @@ function hasValidBinding(userObj) {
   if (!userObj) return true;
   const card = String(userObj.card_id || "").trim();
   const gmail = String(userObj.gmail || "").trim().toLowerCase();
-  return CARD_20_RE.test(card) && NDHU_GMS_RE.test(gmail);
+
+  const cardOk = card === "" || CARD_20_RE.test(card);
+  const gmailOk = NDHU_GMS_RE.test(gmail);
+  return cardOk && gmailOk;
 }
 
 function updateForceBindingGate(userObj) {
@@ -1882,18 +1885,21 @@ async function submitForceBind(event) {
   const cardEl = document.getElementById("bindCardId");
   const gmailEl = document.getElementById("bindGmail");
   const card_id = (cardEl ? cardEl.value : "").trim();
-  const gmail = (gmailEl ? gmailEl.value : "").trim();
+  const gmail = (gmailEl ? gmailEl.value : "").trim().toLowerCase();
 
-  if (!/^\d{20}$/.test(card_id)) {
-    toast("卡號必須為剛好 20 碼數字");
+  if (card_id && !/^\d{20}$/.test(card_id)) {
+    toast("卡號若填寫，必須為剛好 20 碼數字");
     if (cardEl) cardEl.focus();
     return;
   }
-  if (!gmail) {
-    toast("請填寫 @gms.ndhu.edu.tw 信箱");
+
+  if (!/^[0-9]{9}@gms\.ndhu\.edu\.tw$/i.test(gmail)) {
+    toast("請填寫純數字 9 碼的 @gms.ndhu.edu.tw 信箱");
     if (gmailEl) gmailEl.focus();
     return;
   }
+
+  // 後續送出 API 時，若 card_id 為空可傳 null（視後端接收格式而定）
 
   isSubmittingBind = true;
   try {
