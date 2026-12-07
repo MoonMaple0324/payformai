@@ -1088,12 +1088,12 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <input type="password" id="accPass" placeholder="輸入密碼" autocomplete="current-password" />
           </div>
           <div class="field">
-            <label>卡號</label>
-            <input id="regCardId" class="input" placeholder="綁定卡號（必填）" autocomplete="off" />
+            <label>［註冊才需填寫］卡號</label>
+            <input id="regCardId" class="input" placeholder="綁定卡號（可填可不填）" autocomplete="off" />
           </div>
           <div class="field">
-            <label>email</label>
-            <input id="regGmail" class="input" type="email" placeholder="綁定 Email（必填，例：name@gms.ndhu.edu.tw）" autocomplete="email" />
+            <label>［註冊才需填寫］學校電子信箱</label>
+            <input id="regGmail" class="input" type="email" placeholder="綁定學校信箱（必填，例：191981067@gms.ndhu.edu.tw）" autocomplete="email" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
@@ -1118,10 +1118,10 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     <div class="card" style="width:100%; max-width:420px; margin:0;">
       <h3 style="margin:0 0 6px 0;">請先完成卡號與 Email 綁定</h3>
       <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
-        煩請您綁定卡號及學校電子信箱，以解鎖更多功能！
+        煩請您填寫卡號（非必填）及學校電子信箱（必填），以解鎖更多功能！
       </p>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（必填）" autocomplete="off" />
+        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（非必填）" autocomplete="off" />
         <input id="bindGmail" class="input" type="email" placeholder="輸入 @gms.ndhu.edu.tw 信箱（必填）" autocomplete="email" />
         <button type="button" class="btn" onclick="submitForceBind()">確認綁定並繼續</button>
       </div>
@@ -1322,12 +1322,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   if (isRegister) {
     const card_id = (cardEl ? cardEl.value : "").trim();
     const gmail = (gmailEl ? gmailEl.value : "").trim();
-
-    if (!card_id) {
-      toast("請填寫並綁定卡號");
-      if (cardEl) cardEl.focus();
-      return;
-    const card_id = (cardEl ? cardEl.value : "").trim();
     if (!/^\d{20}$/.test(card_id)) {
       toast("卡號必須為剛好 20 碼數字");
       if (cardEl) cardEl.focus();
@@ -1857,7 +1851,7 @@ function selectMemberToLookup(username) {
  let isSubmittingBind = false;
 
 const CARD_20_RE = /^\d{20}$/;
-const NDHU_GMS_RE = /^[a-z0-9]+@gms\.ndhu\.edu\.tw$/;
+const NDHU_GMS_RE = /^[0-9]{9}+@gms\.ndhu\.edu\.tw$/i;
 
 function hasValidBinding(userObj) {
   if (!userObj) return true;
@@ -2039,14 +2033,14 @@ def api_register():
     raw_card = data.get("card_id") if data.get("card_id") is not None else data.get("regCardId")
     raw_gmail = data.get("gmail") if data.get("gmail") is not None else data.get("regGmail")
 
-    card_id = _norm_card_id(raw_card or "")
+    card_id = _norm_card_id(raw_card or "") or None
     gmail = _norm_gmail(raw_gmail or "")
 
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
-    if not card_id or not re.match(r"^\d{20}$", card_id):
+    if card_id and not re.match(r"^\d{20}$", card_id):
         return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
-    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gms\.ndhu\.edu\.tw$", gmail):
+    if not gmail or not re.match(r"^[0-9]{9}@gms\.ndhu\.edu\.tw$", gmail):
         return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
@@ -2220,7 +2214,7 @@ def api_me():
         },
     })
 
-NDHU_EMAIL_RE = re.compile(r"^[a-z0-9]+@gms\.ndhu\.edu\.tw$")
+NDHU_EMAIL_RE = re.compile(r"^[0-9]{9}@gms\.ndhu\.edu\.tw$")
 
 
 @app.route("/api/account/bind", methods=["POST"])
