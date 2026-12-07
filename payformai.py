@@ -1850,7 +1850,7 @@ function selectMemberToLookup(username) {
  let isSubmittingBind = false;
 
 const CARD_20_RE = /^\d{20}$/;
-const NDHU_GMS_RE = /^[0-9]{9}+@gms\.ndhu\.edu\.tw$/i;
+const NDHU_GMS_RE = /^[0-9]{9}@gms\.ndhu\.edu\.tw$/i;
 
 function hasValidBinding(userObj) {
   if (!userObj) return true;
