@@ -1088,12 +1088,12 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
             <input type="password" id="accPass" placeholder="輸入密碼" autocomplete="current-password" />
           </div>
           <div class="field">
-            <label>［註冊才需填寫］卡號</label>
-            <input id="regCardId" class="input" placeholder="綁定卡號（可填可不填）" autocomplete="off" />
+            <label>卡號</label>
+            <input id="regCardId" class="input" placeholder="綁定卡號（必填）" autocomplete="off" />
           </div>
           <div class="field">
-            <label>［註冊才需填寫］學校電子信箱</label>
-            <input id="regGmail" class="input" type="email" placeholder="綁定學校信箱（必填，例：191981067@gms.ndhu.edu.tw）" autocomplete="email" />
+            <label>email</label>
+            <input id="regGmail" class="input" type="email" placeholder="綁定 Email（必填，例：name@gms.ndhu.edu.tw）" autocomplete="email" />
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button class="btn-primary" onclick="authRequest('/api/login')">登入</button>
@@ -1118,10 +1118,10 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
     <div class="card" style="width:100%; max-width:420px; margin:0;">
       <h3 style="margin:0 0 6px 0;">請先完成卡號與 Email 綁定</h3>
       <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">
-        煩請您填寫卡號（非必填）及學校電子信箱（必填），以解鎖更多功能！
+        煩請您綁定卡號及學校電子信箱，以解鎖更多功能！
       </p>
       <div style="display:flex; flex-direction:column; gap:10px;">
-        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（非必填）" autocomplete="off" />
+        <input id="bindCardId" class="input" placeholder="輸入二十碼卡號（必填）" autocomplete="off" />
         <input id="bindGmail" class="input" type="email" placeholder="輸入 @gms.ndhu.edu.tw 信箱（必填）" autocomplete="email" />
         <button type="button" class="btn" onclick="submitForceBind()">確認綁定並繼續</button>
       </div>
@@ -1322,15 +1322,22 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
   if (isRegister) {
     const card_id = (cardEl ? cardEl.value : "").trim();
     const gmail = (gmailEl ? gmailEl.value : "").trim();
-    if (card_id && !/^\d{20}$/.test(card_id)) {
-        toast("卡號若填寫，必須為剛好 20 碼數字");
-        if (cardEl) cardEl.focus();
-        return;
+
+    if (!card_id) {
+      toast("請填寫並綁定卡號");
+      if (cardEl) cardEl.focus();
+      return;
+    const card_id = (cardEl ? cardEl.value : "").trim();
+    if (!/^\d{20}$/.test(card_id)) {
+      toast("卡號必須為剛好 20 碼數字");
+      if (cardEl) cardEl.focus();
+      return;
     }
-    if (!/^[0-9]{9}@gms\.ndhu\.edu\.tw$/i.test(gmail)) {
-        toast("請填寫純數字 9 碼的 @gms.ndhu.edu.tw 信箱");
-        if (gmailEl) gmailEl.focus();
-        return;
+    }
+    if (!gmail) {
+      toast("請填寫 @gms.ndhu.edu.tw 信箱");
+      if (gmailEl) gmailEl.focus();
+      return;
     }
 
     payload.card_id = card_id;
@@ -1850,16 +1857,13 @@ function selectMemberToLookup(username) {
  let isSubmittingBind = false;
 
 const CARD_20_RE = /^\d{20}$/;
-const NDHU_GMS_RE = /^[0-9]{9}@gms\.ndhu\.edu\.tw$/i;
+const NDHU_GMS_RE = /^[a-z0-9]+@gms\.ndhu\.edu\.tw$/;
 
 function hasValidBinding(userObj) {
   if (!userObj) return true;
   const card = String(userObj.card_id || "").trim();
   const gmail = String(userObj.gmail || "").trim().toLowerCase();
-
-  const cardOk = card === "" || CARD_20_RE.test(card);
-  const gmailOk = NDHU_GMS_RE.test(gmail);
-  return cardOk && gmailOk;
+  return CARD_20_RE.test(card) && NDHU_GMS_RE.test(gmail);
 }
 
 function updateForceBindingGate(userObj) {
@@ -1885,21 +1889,18 @@ async function submitForceBind(event) {
   const cardEl = document.getElementById("bindCardId");
   const gmailEl = document.getElementById("bindGmail");
   const card_id = (cardEl ? cardEl.value : "").trim();
-  const gmail = (gmailEl ? gmailEl.value : "").trim().toLowerCase();
+  const gmail = (gmailEl ? gmailEl.value : "").trim();
 
-  if (card_id && !/^\d{20}$/.test(card_id)) {
-    toast("卡號若填寫，必須為剛好 20 碼數字");
+  if (!/^\d{20}$/.test(card_id)) {
+    toast("卡號必須為剛好 20 碼數字");
     if (cardEl) cardEl.focus();
     return;
   }
-
-  if (!/^[0-9]{9}@gms\.ndhu\.edu\.tw$/i.test(gmail)) {
-    toast("請填寫純數字 9 碼的 @gms.ndhu.edu.tw 信箱");
+  if (!gmail) {
+    toast("請填寫 @gms.ndhu.edu.tw 信箱");
     if (gmailEl) gmailEl.focus();
     return;
   }
-
-  // 後續送出 API 時，若 card_id 為空可傳 null（視後端接收格式而定）
 
   isSubmittingBind = true;
   try {
@@ -2024,12 +2025,16 @@ def _client_ip() -> str:
 CARD_20_RE = re.compile(r"^\d{20}$")
 
 def _norm_card_id(val) -> str:
+    if val is None:
+        return None
     s = str(val or "").strip()
-    return s if CARD_20_RE.match(s) else ""
+    return s if s else None
     
 def _norm_gmail(raw: str) -> str:
-    return (raw or "").strip().lower()
-
+    if val is None:
+        return ""
+    return str(val).strip().lower()
+    
 @app.route("/api/register", methods=["POST"])
 def api_register():
     data = request.get_json(silent=True) or request.form or {}
@@ -2038,14 +2043,14 @@ def api_register():
     raw_card = data.get("card_id") if data.get("card_id") is not None else data.get("regCardId")
     raw_gmail = data.get("gmail") if data.get("gmail") is not None else data.get("regGmail")
 
-    card_id = _norm_card_id(raw_card or "") or None
+    card_id = _norm_card_id(raw_card or "")
     gmail = _norm_gmail(raw_gmail or "")
 
     if len(username) < 2 or len(password) < 4:
         return jsonify({"ok": False, "error": "帳號至少 2 字元、密碼至少 4 字元"}), 400
-    if card_id and not re.match(r"^\d{20}$", card_id):
+    if not card_id or not re.match(r"^\d{20}$", card_id):
         return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
-    if not gmail or not re.match(r"^[0-9]{9}@gms\.ndhu\.edu\.tw$", gmail):
+    if not gmail or not re.match(r"^[a-z0-9._%+-]+@gms\.ndhu\.edu\.tw$", gmail):
         return jsonify({"ok": False, "error": "註冊時必須填寫有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
@@ -2219,8 +2224,8 @@ def api_me():
         },
     })
 
-NDHU_EMAIL_RE = re.compile(r"^[0-9]{9}@gms\.ndhu\.edu\.tw$")
 
+NDHU_9DIGIT_GMAIL_RE = re.compile(r"^[0-9]{9}@gms\.ndhu\.edu\.tw$", re.IGNORECASE)
 
 @app.route("/api/account/bind", methods=["POST"])
 def api_account_bind():
@@ -2229,34 +2234,40 @@ def api_account_bind():
         return jsonify({"ok": False, "error": "請先登入"}), 401
 
     data = request.get_json(silent=True) or request.form or {}
-    card_id = _norm_card_id(data.get("card_id") or "") or None
-    gmail = _norm_gmail(data.get("gmail") or "")
+    raw_card = _norm_card_id(data.get("card_id") or "")
+    card_id = str(raw_card).strip() if raw_card else None
 
-    if not card_id and not re.match(r"^\d{20}$", card_id):
-        return jsonify({"ok": False, "error": "卡號若有填寫，必須為剛好 20 碼數字"}), 400
-    if not gmail or not NDHU_EMAIL_RE.match(gmail):
-        return jsonify({"ok": False, "error": "請輸入有效的 @gms.ndhu.edu.tw 信箱"}), 400
+    raw_gmail = _norm_gmail(data.get("gmail") or "")
+    gmail = str(raw_gmail or "").strip().lower()
+
+    # 卡號改為選填：有填才檢查是否為 20 碼數字，沒填則存 None (NULL)
+    if card_id is not None and not re.match(r"^\d{20}$", card_id):
+        return jsonify({"ok": False, "error": "卡號若填寫，必須為剛好 20 碼數字"}), 400
+
+    # 信箱嚴格限定純數字 9 碼 + @gms.ndhu.edu.tw
+    if not gmail or not NDHU_9DIGIT_GMAIL_RE.match(gmail):
+        return jsonify({"ok": False, "error": "請輸入純數字 9 碼的 @gms.ndhu.edu.tw 信箱"}), 400
 
     db = DBConnection()
     try:
         ensure_binding_schema(db)
 
-        # 檢查卡號是否已被「其他」帳號綁定
-        dup_card = db.execute(
-            "SELECT id FROM users WHERE card_id = ? AND id != ?",
-            (card_id, user["id"]),
-        ).fetchone()
-        if dup_card:
-            return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
+        # 只有當 card_id 有填寫時才檢查重複
+        if card_id is not None:
+            dup_card = db.execute(
+                "SELECT id FROM users WHERE card_id = ? AND id != ?",
+                (card_id, user["id"]),
+            ).fetchone()
+            if dup_card:
+                return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
 
         # 檢查信箱是否已被「其他」帳號綁定
-        if card_id:
-            dup_gmail = db.execute(
-                "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ? AND id != ?",
-                (gmail, user["id"]),
-            ).fetchone()
-            if dup_gmail:
-                return jsonify({"ok": False, "error": "此信箱已被其他帳號綁定"}), 409
+        dup_gmail = db.execute(
+            "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ? AND id != ?",
+            (gmail, user["id"]),
+        ).fetchone()
+        if dup_gmail:
+            return jsonify({"ok": False, "error": "此信箱已被其他帳號綁定"}), 409
 
         ts = now_str()
         db.execute(
@@ -2283,10 +2294,10 @@ def api_account_bind():
         msg = str(e).lower()
         if "unique" in msg or "duplicate" in msg:
             return jsonify({"ok": False, "error": "卡號或信箱已被其他帳號使用"}), 409
-        return jsonify({"ok": False, "error": "綁定失敗，請稍後再試"}), 500
+        return jsonify({"ok": False, "error": f"綁定失敗：{e}"}), 500
     finally:
         db.close()
-
+        
 
 @app.route("/api/insert_coin", methods=["POST"])
 @login_required
