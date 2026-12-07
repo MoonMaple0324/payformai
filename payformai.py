@@ -2026,9 +2026,9 @@ def _norm_card_id(val) -> str:
     return s if s else None
     
 def _norm_gmail(raw: str) -> str:
-    if val is None:
+    if raw is None:
         return ""
-    return str(val).strip().lower()
+    return str(raw).strip().lower()
     
 @app.route("/api/register", methods=["POST"])
 def api_register():
