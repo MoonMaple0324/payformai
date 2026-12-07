@@ -1852,13 +1852,16 @@ function selectMemberToLookup(username) {
  let isSubmittingBind = false;
 
 const CARD_20_RE = /^\d{20}$/;
-const NDHU_GMS_RE = /^[a-z0-9]+@gms\.ndhu\.edu\.tw$/;
+const NDHU_GMS_RE = /^[0-9]{9}@gms\.ndhu\.edu\.tw$/i;
 
 function hasValidBinding(userObj) {
   if (!userObj) return true;
   const card = String(userObj.card_id || "").trim();
   const gmail = String(userObj.gmail || "").trim().toLowerCase();
-  return CARD_20_RE.test(card) && NDHU_GMS_RE.test(gmail);
+
+  const cardOk = card === "" || CARD_20_RE.test(card);
+  const gmailOk = NDHU_GMS_RE.test(gmail);
+  return cardOk && gmailOk;
 }
 
 function updateForceBindingGate(userObj) {
