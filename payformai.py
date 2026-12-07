@@ -2229,11 +2229,11 @@ def api_account_bind():
         return jsonify({"ok": False, "error": "請先登入"}), 401
 
     data = request.get_json(silent=True) or request.form or {}
-    card_id = _norm_card_id(data.get("card_id") or "")
+    card_id = _norm_card_id(data.get("card_id") or "") or None
     gmail = _norm_gmail(data.get("gmail") or "")
 
-    if not card_id or not re.match(r"^\d{20}$", card_id):
-        return jsonify({"ok": False, "error": "卡號必須為剛好 20 碼數字"}), 400
+    if not card_id and not re.match(r"^\d{20}$", card_id):
+        return jsonify({"ok": False, "error": "卡號若有填寫，必須為剛好 20 碼數字"}), 400
     if not gmail or not NDHU_EMAIL_RE.match(gmail):
         return jsonify({"ok": False, "error": "請輸入有效的 @gms.ndhu.edu.tw 信箱"}), 400
 
@@ -2250,12 +2250,13 @@ def api_account_bind():
             return jsonify({"ok": False, "error": "此卡號已被其他帳號綁定"}), 409
 
         # 檢查信箱是否已被「其他」帳號綁定
-        dup_gmail = db.execute(
-            "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ? AND id != ?",
-            (gmail, user["id"]),
-        ).fetchone()
-        if dup_gmail:
-            return jsonify({"ok": False, "error": "此信箱已被其他帳號綁定"}), 409
+        if card_id:
+            dup_gmail = db.execute(
+                "SELECT id FROM users WHERE LOWER(TRIM(gmail)) = ? AND id != ?",
+                (gmail, user["id"]),
+            ).fetchone()
+            if dup_gmail:
+                return jsonify({"ok": False, "error": "此信箱已被其他帳號綁定"}), 409
 
         ts = now_str()
         db.execute(
