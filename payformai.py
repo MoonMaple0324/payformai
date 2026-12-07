@@ -1327,7 +1327,6 @@ NDHU_PAY_HTML = r"""<!DOCTYPE html>
       if (cardEl) cardEl.focus();
       return;
     }
-    }
     if (!gmail) {
       toast("請填寫 @gms.ndhu.edu.tw 信箱");
       if (gmailEl) gmailEl.focus();
